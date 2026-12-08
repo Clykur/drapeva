@@ -4,6 +4,9 @@
 // ============================================================
 
 import { supabase } from "./supabase";
+import { cachedFetch, invalidateCache } from "./cache";
+import { fetchWithTimeout } from "./fetch-with-timeout";
+import { getAuthMutationHeaders, getValidAccessToken } from "./auth/token-manager";
 import type {
   FilterState,
   ProductFormData,
@@ -25,53 +28,63 @@ import { normalizeProduct as normalize } from "./types";
 
 export const productsApi = {
   async list(filters: FilterState = {}) {
-    let query = supabase.from("products").select(
-      `
+    const cacheKey = `products:list:${JSON.stringify(filters)}`;
+    return cachedFetch(
+      cacheKey,
+      async () => {
+        let query = supabase.from("products").select(
+          `
         *,
         images:product_images(*),
         category:categories(*),
         collection:collections(*),
         reviews:reviews(rating, is_approved)
       `,
+        );
+
+        if (filters.category) query = query.eq("categories.slug", filters.category);
+        if (filters.collection) {
+          query = query.filter("collection.slug", "eq", filters.collection);
+        }
+        if (filters.fabric) query = query.eq("fabric", filters.fabric);
+        if (filters.color) query = query.ilike("color", `%${filters.color}%`);
+        if (filters.minPrice) query = query.gte("price", filters.minPrice);
+        if (filters.maxPrice) query = query.lte("price", filters.maxPrice);
+        if (filters.inStock) query = query.gt("stock_quantity", 0);
+        if (filters.isFeatured) query = query.eq("is_featured", true);
+        if (filters.isBestseller) query = query.eq("is_bestseller", true);
+        if (filters.isNewArrival) query = query.eq("is_new_arrival", true);
+        if (filters.isSale) query = query.not("sale_price", "is", null);
+        if (filters.search) {
+          query = query.or(
+            `name.ilike.%${filters.search}%,description.ilike.%${filters.search}%,fabric.ilike.%${filters.search}%,product_code.ilike.%${filters.search}%`,
+          );
+        }
+
+        if (filters.sort === "price-asc") query = query.order("price", { ascending: true });
+        else if (filters.sort === "price-desc") query = query.order("price", { ascending: false });
+        else if (filters.sort === "newest") query = query.order("created_at", { ascending: false });
+        else
+          query = query
+            .order("is_featured", { ascending: false })
+            .order("created_at", { ascending: false });
+
+        const { data, error } = await query;
+        if (error) throw error;
+        return (data || []).map(normalize);
+      },
+      { ttlMs: 5 * 60 * 1000 },
     );
-
-    if (filters.category) query = query.eq("categories.slug", filters.category);
-    if (filters.collection) {
-      query = query.filter("collection.slug", "eq", filters.collection);
-    }
-    if (filters.fabric) query = query.eq("fabric", filters.fabric);
-    if (filters.color) query = query.ilike("color", `%${filters.color}%`);
-    if (filters.minPrice) query = query.gte("price", filters.minPrice);
-    if (filters.maxPrice) query = query.lte("price", filters.maxPrice);
-    if (filters.inStock) query = query.gt("stock_quantity", 0);
-    if (filters.isFeatured) query = query.eq("is_featured", true);
-    if (filters.isBestseller) query = query.eq("is_bestseller", true);
-    if (filters.isNewArrival) query = query.eq("is_new_arrival", true);
-    if (filters.isSale) query = query.not("sale_price", "is", null);
-    if (filters.search) {
-      query = query.or(
-        `name.ilike.%${filters.search}%,description.ilike.%${filters.search}%,fabric.ilike.%${filters.search}%,product_code.ilike.%${filters.search}%`,
-      );
-    }
-
-    if (filters.sort === "price-asc") query = query.order("price", { ascending: true });
-    else if (filters.sort === "price-desc") query = query.order("price", { ascending: false });
-    else if (filters.sort === "newest") query = query.order("created_at", { ascending: false });
-    else
-      query = query
-        .order("is_featured", { ascending: false })
-        .order("created_at", { ascending: false });
-
-    const { data, error } = await query;
-    if (error) throw error;
-    return (data || []).map(normalize);
   },
 
   async getBySlug(slugOrId: string) {
-    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const isUuid = UUID_RE.test(slugOrId);
+    return cachedFetch(
+      `products:slug:${slugOrId}`,
+      async () => {
+        const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        const isUuid = UUID_RE.test(slugOrId);
 
-    let query = supabase.from("products").select(`
+        let query = supabase.from("products").select(`
         *,
         images:product_images(*),
         category:categories(*),
@@ -79,15 +92,18 @@ export const productsApi = {
         reviews:reviews(rating, is_approved)
       `);
 
-    if (isUuid) {
-      query = query.eq("id", slugOrId);
-    } else {
-      query = query.eq("slug", slugOrId);
-    }
+        if (isUuid) {
+          query = query.eq("id", slugOrId);
+        } else {
+          query = query.eq("slug", slugOrId);
+        }
 
-    const { data, error } = await query.single();
-    if (error) throw error;
-    return normalize(data);
+        const { data, error } = await query.single();
+        if (error) throw error;
+        return normalize(data);
+      },
+      { ttlMs: 5 * 60 * 1000 },
+    );
   },
 
   async getFeatured(limit = 8) {
@@ -197,6 +213,7 @@ export const productsApi = {
       if (imgError) throw imgError;
     }
 
+    invalidateCache("products:");
     await auditLogApi.log({
       action: `Created product: ${product.name}`,
       resource_type: "product",
@@ -246,12 +263,14 @@ export const productsApi = {
         );
       }
     }
+    invalidateCache("products:");
     await auditLogApi.log({ action: `Updated product`, resource_type: "product", resource_id: id });
   },
 
   async delete(id: string) {
     const { error } = await supabase.from("products").delete().eq("id", id);
     if (error) throw error;
+    invalidateCache("products:");
     await auditLogApi.log({ action: `Deleted product`, resource_type: "product", resource_id: id });
   },
 
@@ -302,6 +321,7 @@ export const productsApi = {
       .update({ stock_quantity: quantity })
       .eq("id", id);
     if (error) throw error;
+    invalidateCache("products:");
     await auditLogApi.log({
       action: `Updated product stock`,
       resource_type: "product",
@@ -316,24 +336,38 @@ export const productsApi = {
 
 export const categoriesApi = {
   async list() {
-    const { data, error } = await supabase
-      .from("categories")
-      .select("*")
-      .eq("is_active", true)
-      .order("sort_order");
-    if (error) throw error;
-    return data || [];
+    return cachedFetch(
+      "categories:active",
+      async () => {
+        const { data, error } = await supabase
+          .from("categories")
+          .select("*")
+          .eq("is_active", true)
+          .order("sort_order");
+        if (error) throw error;
+        return data || [];
+      },
+      { ttlMs: 30 * 60 * 1000, persist: true },
+    );
   },
 
   async adminList() {
-    const { data, error } = await supabase.from("categories").select("*").order("sort_order");
-    if (error) throw error;
-    return data || [];
+    return cachedFetch(
+      "categories:admin",
+      async () => {
+        const { data, error } = await supabase.from("categories").select("*").order("sort_order");
+        if (error) throw error;
+        return data || [];
+      },
+      { ttlMs: 30 * 60 * 1000 },
+    );
   },
 
   async create(data: { name: string; slug: string; description?: string; image?: string }) {
     const { data: cat, error } = await supabase.from("categories").insert(data).select().single();
     if (error) throw error;
+    invalidateCache("categories:");
+    invalidateCache("products:");
     return cat;
   },
 
@@ -350,6 +384,8 @@ export const categoriesApi = {
   ) {
     const { error } = await supabase.from("categories").update(data).eq("id", id);
     if (error) throw error;
+    invalidateCache("categories:");
+    invalidateCache("products:");
     await auditLogApi.log({
       action: `Updated category`,
       resource_type: "category",
@@ -360,6 +396,8 @@ export const categoriesApi = {
   async delete(id: string) {
     const { error } = await supabase.from("categories").delete().eq("id", id);
     if (error) throw error;
+    invalidateCache("categories:");
+    invalidateCache("products:");
     await auditLogApi.log({
       action: `Deleted category`,
       resource_type: "category",
@@ -374,19 +412,31 @@ export const categoriesApi = {
 
 export const collectionsApi = {
   async list() {
-    const { data, error } = await supabase
-      .from("collections")
-      .select("*")
-      .eq("is_active", true)
-      .order("sort_order");
-    if (error) throw error;
-    return data || [];
+    return cachedFetch(
+      "collections:active",
+      async () => {
+        const { data, error } = await supabase
+          .from("collections")
+          .select("*")
+          .eq("is_active", true)
+          .order("sort_order");
+        if (error) throw error;
+        return data || [];
+      },
+      { ttlMs: 30 * 60 * 1000, persist: true },
+    );
   },
 
   async adminList() {
-    const { data, error } = await supabase.from("collections").select("*").order("sort_order");
-    if (error) throw error;
-    return data || [];
+    return cachedFetch(
+      "collections:admin",
+      async () => {
+        const { data, error } = await supabase.from("collections").select("*").order("sort_order");
+        if (error) throw error;
+        return data || [];
+      },
+      { ttlMs: 30 * 60 * 1000 },
+    );
   },
 
   async create(data: {
@@ -400,6 +450,8 @@ export const collectionsApi = {
   }) {
     const { data: col, error } = await supabase.from("collections").insert(data).select().single();
     if (error) throw error;
+    invalidateCache("collections:");
+    invalidateCache("products:");
     return col;
   },
 
@@ -418,6 +470,8 @@ export const collectionsApi = {
   ) {
     const { error } = await supabase.from("collections").update(data).eq("id", id);
     if (error) throw error;
+    invalidateCache("collections:");
+    invalidateCache("products:");
     await auditLogApi.log({
       action: `Updated collection`,
       resource_type: "collection",
@@ -428,6 +482,8 @@ export const collectionsApi = {
   async delete(id: string) {
     const { error } = await supabase.from("collections").delete().eq("id", id);
     if (error) throw error;
+    invalidateCache("collections:");
+    invalidateCache("products:");
     await auditLogApi.log({
       action: `Deleted collection`,
       resource_type: "collection",
@@ -458,13 +514,15 @@ export const ordersApi = {
     razorpay_order_id?: string;
     payment_status?: string;
   }) {
-    const response = await fetch("/api/orders", {
+    const response = await fetchWithTimeout("/api/orders", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      headers: getAuthMutationHeaders(),
       body: JSON.stringify(order),
+      timeoutMs: 15000,
     });
     if (!response.ok) {
-      const err = await response.json();
+      const err = await response.json().catch(() => ({}));
       throw new Error(err.error || "Failed to create order");
     }
     return response.json();
@@ -482,18 +540,14 @@ export const ordersApi = {
   },
 
   async createRazorpayOrder(orderId: string, amount: number) {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    const token = session?.access_token || "";
+    const token = await getValidAccessToken();
 
-    const response = await fetch(`/api/payments/create`, {
+    const response = await fetchWithTimeout(`/api/payments/create`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
+      credentials: "include",
+      headers: getAuthMutationHeaders(token ? { Authorization: `Bearer ${token}` } : {}),
       body: JSON.stringify({ orderId, amount }),
+      timeoutMs: 15000,
     });
 
     if (!response.ok) {
@@ -510,18 +564,14 @@ export const ordersApi = {
     razorpayOrderId: string;
     signature: string;
   }) {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    const token = session?.access_token || "";
+    const token = await getValidAccessToken();
 
-    const response = await fetch(`/api/payments/verify`, {
+    const response = await fetchWithTimeout(`/api/payments/verify`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
+      credentials: "include",
+      headers: getAuthMutationHeaders(token ? { Authorization: `Bearer ${token}` } : {}),
       body: JSON.stringify(payload),
+      timeoutMs: 15000,
     });
 
     if (!response.ok) {
@@ -544,9 +594,8 @@ export const ordersApi = {
 
   // Backward compatibility alias
   async history() {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { useAuth } = await import("./auth-store");
+    const user = useAuth.getState().user;
     if (!user) return [];
     return ordersApi.getUserOrders(user.id);
   },
@@ -568,12 +617,12 @@ export const ordersApi = {
   },
 
   async cancelOrder(id: string) {
-    const response = await fetch(`/api/orders/cancel`, {
+    const response = await fetchWithTimeout(`/api/orders/cancel`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      credentials: "include",
+      headers: getAuthMutationHeaders(),
       body: JSON.stringify({ orderId: id }),
+      timeoutMs: 15000,
     });
 
     if (!response.ok) {
@@ -604,13 +653,15 @@ export const ordersApi = {
     courier_name?: string,
     tracking_url?: string,
   ) {
-    const response = await fetch(`/api/orders/${id}/status`, {
+    const response = await fetchWithTimeout(`/api/orders/${id}/status`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      headers: getAuthMutationHeaders(),
       body: JSON.stringify({ status, tracking_number, courier_name, tracking_url }),
+      timeoutMs: 15000,
     });
     if (!response.ok) {
-      const err = await response.json();
+      const err = await response.json().catch(() => ({}));
       throw new Error(err.error || "Failed to update order status");
     }
     return response.json();
@@ -944,34 +995,29 @@ export const returnsApi = {
 
 export const auditLogApi = {
   async log(entry: Partial<AuditLog> & { action: string; resource_type: string }) {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    const admin_email = entry.admin_email || session?.user?.email || "System";
-    const admin_id = entry.admin_id || session?.user?.id || null;
+    try {
+      const { useAuth } = await import("./auth-store");
+      const currentUser = useAuth.getState().user;
+      if (!currentUser || currentUser.role !== "admin") {
+        return;
+      }
 
-    const { data: profile } = session?.user
-      ? await supabase.from("profiles").select("role").eq("id", session.user.id).maybeSingle()
-      : { data: null };
+      const insertPayload = {
+        action: entry.action,
+        resource_type: entry.resource_type,
+        admin_email: entry.admin_email || currentUser.email || "System",
+        admin_id: entry.admin_id || currentUser.id,
+        resource_id: entry.resource_id ?? null,
+        old_data: entry.old_data ?? null,
+        new_data: entry.new_data ?? null,
+        ip_address: entry.ip_address ?? null,
+      };
 
-    // Only allow admin users to insert into audit_logs table (enforced by RLS)
-    if (session?.user && profile?.role !== "admin") {
-      return;
+      const { error } = await supabase.from("audit_logs").insert(insertPayload);
+      if (error) console.error("Audit log failed:", error);
+    } catch (err) {
+      console.error("Audit log error:", err);
     }
-
-    const insertPayload = {
-      action: entry.action,
-      resource_type: entry.resource_type,
-      admin_email,
-      admin_id,
-      resource_id: entry.resource_id ?? null,
-      old_data: entry.old_data ?? null,
-      new_data: entry.new_data ?? null,
-      ip_address: entry.ip_address ?? null,
-    };
-
-    const { error } = await supabase.from("audit_logs").insert(insertPayload);
-    if (error) console.error("Audit log failed:", error);
   },
 
   async list(limit = 100) {
@@ -1085,12 +1131,18 @@ export const couponsApi = {
   },
 
   async adminList() {
-    const { data, error } = await supabase
-      .from("coupons")
-      .select("*")
-      .order("created_at", { ascending: false });
-    if (error) throw error;
-    return data || [];
+    return cachedFetch(
+      "coupons:admin",
+      async () => {
+        const { data, error } = await supabase
+          .from("coupons")
+          .select("*")
+          .order("created_at", { ascending: false });
+        if (error) throw error;
+        return data || [];
+      },
+      { ttlMs: 5 * 60 * 1000 },
+    );
   },
 
   async create(coupon: Omit<import("./types").Coupon, "id" | "created_at" | "usage_count">) {
@@ -1101,6 +1153,7 @@ export const couponsApi = {
       .single();
     if (error) throw error;
 
+    invalidateCache("coupons:");
     await auditLogApi.log({
       action: `Created coupon: ${coupon.code.toUpperCase()}`,
       resource_type: "coupon",
@@ -1113,12 +1166,14 @@ export const couponsApi = {
   async update(id: string, coupon: Partial<import("./types").Coupon>) {
     const { error } = await supabase.from("coupons").update(coupon).eq("id", id);
     if (error) throw error;
+    invalidateCache("coupons:");
     await auditLogApi.log({ action: `Updated coupon`, resource_type: "coupon", resource_id: id });
   },
 
   async delete(id: string) {
     const { error } = await supabase.from("coupons").delete().eq("id", id);
     if (error) throw error;
+    invalidateCache("coupons:");
     await auditLogApi.log({ action: `Deleted coupon`, resource_type: "coupon", resource_id: id });
   },
 };
@@ -1141,6 +1196,16 @@ export const wishlistApi = {
     const { error } = await supabase
       .from("wishlist")
       .upsert({ user_id: userId, product_id: productId }, { onConflict: "user_id,product_id" });
+    if (error) throw error;
+  },
+
+  async addMany(userId: string, productIds: string[]) {
+    if (productIds.length === 0) return;
+    const uniqueIds = Array.from(new Set(productIds));
+    const rows = uniqueIds.map((product_id) => ({ user_id: userId, product_id }));
+    const { error } = await supabase
+      .from("wishlist")
+      .upsert(rows, { onConflict: "user_id,product_id" });
     if (error) throw error;
   },
 
@@ -1182,6 +1247,31 @@ export const cartApi = {
     if (error) throw error;
   },
 
+  async upsertMany(
+    userId: string,
+    items: Array<{ productId: string; quantity: number; size: string }>,
+  ) {
+    if (items.length === 0) return;
+    const now = new Date().toISOString();
+    const deduped = new Map<
+      string,
+      { user_id: string; product_id: string; quantity: number; size: string; updated_at: string }
+    >();
+    for (const item of items) {
+      deduped.set(`${item.productId}:${item.size}`, {
+        user_id: userId,
+        product_id: item.productId,
+        quantity: item.quantity,
+        size: item.size,
+        updated_at: now,
+      });
+    }
+    const { error } = await supabase
+      .from("cart_items")
+      .upsert(Array.from(deduped.values()), { onConflict: "user_id,product_id,size" });
+    if (error) throw error;
+  },
+
   async remove(userId: string, productId: string, size: string) {
     const { error } = await supabase
       .from("cart_items")
@@ -1189,6 +1279,15 @@ export const cartApi = {
       .eq("user_id", userId)
       .eq("product_id", productId)
       .eq("size", size);
+    if (error) throw error;
+  },
+
+  async removeAllSizes(userId: string, productId: string) {
+    const { error } = await supabase
+      .from("cart_items")
+      .delete()
+      .eq("user_id", userId)
+      .eq("product_id", productId);
     if (error) throw error;
   },
 
@@ -1204,19 +1303,34 @@ export const cartApi = {
 
 export const homepageApi = {
   async getBanners() {
-    const { data, error } = await supabase
-      .from("homepage_banners")
-      .select("*")
-      .eq("is_active", true)
-      .order("sort_order");
-    if (error) throw error;
-    return data || [];
+    return cachedFetch(
+      "banners:active",
+      async () => {
+        const { data, error } = await supabase
+          .from("homepage_banners")
+          .select("*")
+          .eq("is_active", true)
+          .order("sort_order");
+        if (error) throw error;
+        return data || [];
+      },
+      { ttlMs: 30 * 60 * 1000, persist: true },
+    );
   },
 
   async adminListBanners() {
-    const { data, error } = await supabase.from("homepage_banners").select("*").order("sort_order");
-    if (error) throw error;
-    return data || [];
+    return cachedFetch(
+      "banners:admin",
+      async () => {
+        const { data, error } = await supabase
+          .from("homepage_banners")
+          .select("*")
+          .order("sort_order");
+        if (error) throw error;
+        return data || [];
+      },
+      { ttlMs: 30 * 60 * 1000 },
+    );
   },
 
   async createBanner(banner: Omit<import("./types").HomepageBanner, "id" | "created_at">) {
@@ -1226,17 +1340,20 @@ export const homepageApi = {
       .select()
       .single();
     if (error) throw error;
+    invalidateCache("banners:");
     return data;
   },
 
   async updateBanner(id: string, banner: Partial<import("./types").HomepageBanner>) {
     const { error } = await supabase.from("homepage_banners").update(banner).eq("id", id);
     if (error) throw error;
+    invalidateCache("banners:");
   },
 
   async deleteBanner(id: string) {
     const { error } = await supabase.from("homepage_banners").delete().eq("id", id);
     if (error) throw error;
+    invalidateCache("banners:");
   },
 };
 
@@ -1940,21 +2057,29 @@ export const adminStatsApi = {
 // ============================================================
 export const settingsApi = {
   async getSettings() {
-    const { data, error } = await supabase.from("site_settings").select("*");
-    if (error) throw error;
-    return data || [];
+    return cachedFetch(
+      "settings:all",
+      async () => {
+        const { data, error } = await supabase.from("site_settings").select("*");
+        if (error) throw error;
+        return data || [];
+      },
+      { ttlMs: 30 * 60 * 1000, persist: true },
+    );
   },
 
   async updateSettings(settings: Record<string, any>) {
-    const promises = Object.entries(settings).map(async ([key, value]) => {
-      const { error } = await supabase.from("site_settings").upsert({
-        key,
-        value,
-        updated_at: new Date().toISOString(),
-      });
-      if (error) throw error;
-    });
-    await Promise.all(promises);
+    const entries = Object.entries(settings);
+    if (entries.length === 0) return;
+    const now = new Date().toISOString();
+    const rows = entries.map(([key, value]) => ({
+      key,
+      value,
+      updated_at: now,
+    }));
+    const { error } = await supabase.from("site_settings").upsert(rows, { onConflict: "key" });
+    if (error) throw error;
+    invalidateCache("settings:");
   },
 };
 
@@ -1964,49 +2089,36 @@ export const settingsApi = {
 
 export const authApi = {
   async login(identifier: string, password: string) {
-    const isEmail = identifier.includes("@");
-    let email = identifier;
+    const res = await fetchWithTimeout("/api/auth/login", {
+      method: "POST",
+      credentials: "include",
+      headers: getAuthMutationHeaders(),
+      body: JSON.stringify({ identifier, password }),
+      timeoutMs: 12000,
+    });
 
-    if (!isEmail) {
-      const res = await fetch("/api/auth/lookup-email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: identifier }),
-      });
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "No account found associated with this phone number");
-      }
-
-      const lookupData = await res.json();
-      email = lookupData.email;
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || "Invalid credentials. Please try again.");
     }
 
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
-    if (error) throw error;
-
-    await auditLogApi.log({
-      action: "User logged in",
-      resource_type: "user",
-      resource_id: data.user?.id,
-      admin_email: data.user?.email || identifier,
-      admin_id: data.user?.id,
-    });
-
-    return data;
+    return data as {
+      authenticated: boolean;
+      user: import("./types").Profile | null;
+      accessToken: string;
+      expiresAt: number;
+    };
   },
 
   async register(params: { email?: string; phone?: string; password?: string; name: string }) {
     const { email, phone, password, name } = params;
 
-    const res = await fetch("/api/auth/register", {
+    const res = await fetchWithTimeout("/api/auth/register", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      headers: getAuthMutationHeaders(),
       body: JSON.stringify({ email, phone, password, name }),
+      timeoutMs: 12000,
     });
 
     if (!res.ok) {
@@ -2026,92 +2138,88 @@ export const authApi = {
   },
 
   async forgotPassword(email: string) {
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/auth/reset-password`,
+    const res = await fetchWithTimeout("/api/auth/forgot-password", {
+      method: "POST",
+      credentials: "include",
+      headers: getAuthMutationHeaders(),
+      body: JSON.stringify({ email }),
+      timeoutMs: 12000,
     });
-    if (error) throw error;
-  },
-
-  async updatePassword(password: string) {
-    const { error } = await supabase.auth.updateUser({ password });
-    if (error) throw error;
-
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    if (session?.user) {
-      await auditLogApi.log({
-        action: "Updated password",
-        resource_type: "user",
-        resource_id: session.user.id,
-      });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || "Failed to send password reset email");
     }
   },
 
-  async resetPassword({ token: _token, password }: { token: string; password?: string }) {
-    if (password) {
-      const { error } = await supabase.auth.updateUser({ password });
-      if (error) throw error;
+  async updatePassword(password: string) {
+    const res = await fetchWithTimeout("/api/auth/update-password", {
+      method: "POST",
+      credentials: "include",
+      headers: getAuthMutationHeaders(),
+      body: JSON.stringify({ password }),
+      timeoutMs: 12000,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || "Failed to update password");
+    }
+  },
 
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      if (session?.user) {
-        await auditLogApi.log({
-          action: "Reset password",
-          resource_type: "user",
-          resource_id: session.user.id,
-        });
-      }
+  async resetPassword({
+    token,
+    code,
+    password,
+  }: {
+    token?: string;
+    code?: string;
+    password?: string;
+  }) {
+    if (!password) throw new Error("Password is required");
+    const res = await fetchWithTimeout("/api/auth/reset-password", {
+      method: "POST",
+      credentials: "include",
+      headers: getAuthMutationHeaders(),
+      body: JSON.stringify({ token, code, password }),
+      timeoutMs: 12000,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || "Failed to reset password");
     }
   },
 
   async verifyEmail(token: string) {
-    const { error } = await supabase.auth.verifyOtp({
-      token_hash: token,
-      type: "email",
+    const res = await fetchWithTimeout("/api/auth/verify-email", {
+      method: "POST",
+      credentials: "include",
+      headers: getAuthMutationHeaders(),
+      body: JSON.stringify({ token }),
+      timeoutMs: 12000,
     });
-    if (error) throw error;
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || "Failed to verify email");
+    }
   },
 
   async updateProfile(data: { name?: string; phone?: string; avatar_url?: string }) {
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
-    if (authErr || !user) throw new Error("Not authenticated");
-    const { error } = await supabase
-      .from("profiles")
-      .update({ ...data, updated_at: new Date().toISOString() })
-      .eq("id", user.id);
-    if (error) throw error;
-
-    await auditLogApi.log({
-      action: "Updated profile",
-      resource_type: "user",
-      resource_id: user.id,
+    const res = await fetchWithTimeout("/api/auth/profile", {
+      method: "PATCH",
+      credentials: "include",
+      headers: getAuthMutationHeaders(),
+      body: JSON.stringify(data),
+      timeoutMs: 12000,
     });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(body.error || "Failed to update profile");
+    }
+    return body.user as import("./types").Profile | null;
   },
 
   async logout() {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    const email = session?.user?.email || "Unknown";
-    const userId = session?.user?.id || null;
-
-    const { error } = await supabase.auth.signOut();
-    if (error) throw error;
-
-    if (userId) {
-      await auditLogApi.log({
-        action: "User logged out",
-        resource_type: "user",
-        resource_id: userId,
-        admin_email: email,
-        admin_id: userId,
-      });
-    }
+    const { useAuth } = await import("./auth-store");
+    await useAuth.getState().logout();
   },
 };
 
@@ -2141,12 +2249,12 @@ export const appointmentsApi = {
     type: "IN_PERSON" | "VIDEO";
     notes?: string;
   }) {
-    const response = await fetch(`/api/appointments`, {
+    const response = await fetchWithTimeout(`/api/appointments`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      credentials: "include",
+      headers: getAuthMutationHeaders(),
       body: JSON.stringify(data),
+      timeoutMs: 15000,
     });
     if (!response.ok) {
       const errData = await response.json().catch(() => ({}));

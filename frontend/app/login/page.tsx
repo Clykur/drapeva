@@ -6,7 +6,7 @@ import { useState, useEffect, Suspense } from "react";
 import { toast } from "sonner";
 import { authApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-store";
-import { supabase } from "@/lib/supabase";
+import { sanitizeRedirectPath } from "@/lib/auth/cookies";
 import { Eye, EyeOff } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ function LoginContent() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
-  const setAuth = useAuth((s) => s.setAuth);
+  const setAuthenticatedSession = useAuth((s) => s.setAuthenticatedSession);
   const searchParams = useSearchParams();
   const redirect = searchParams.get("redirect") || "";
   const message = searchParams.get("message") || "";
@@ -26,13 +26,12 @@ function LoginContent() {
 
   useEffect(() => {
     if (!authLoading && user) {
-      if (redirect) {
-        router.push(redirect);
-      } else if (user.role === "admin") {
-        router.push("/admin");
-      } else {
-        router.push("/");
-      }
+      const target = redirect
+        ? sanitizeRedirectPath(redirect, "/")
+        : user.role === "admin"
+          ? "/admin"
+          : "/";
+      router.replace(target);
     }
   }, [user, authLoading, router, redirect]);
 
@@ -47,54 +46,29 @@ function LoginContent() {
     setLoading(true);
 
     try {
-      const { session } = await authApi.login(identifier, password);
-      if (!session) throw new Error("Login failed — please try again");
-
-      let { data: profile } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", session.user.id)
-        .maybeSingle();
-
-      if (!profile) {
-        const metadata = session.user.user_metadata || {};
-        const { data: newProfile } = await supabase
-          .from("profiles")
-          .insert({
-            id: session.user.id,
-            email: session.user.email || "",
-            name:
-              metadata.name || metadata.full_name || session.user.email?.split("@")[0] || "User",
-            phone: session.user.phone || metadata.phone || null,
-            role: metadata.role || "customer",
-          })
-          .select()
-          .maybeSingle();
-        if (newProfile) {
-          profile = newProfile;
-        }
+      const {
+        user: loggedInUser,
+        accessToken,
+        expiresAt,
+      } = await authApi.login(identifier, password);
+      if (!loggedInUser || !accessToken) {
+        throw new Error("Login failed — please try again");
       }
 
-      if (profile) {
-        setAuth(profile, {
-          access_token: session.access_token,
-          refresh_token: session.refresh_token,
-        });
-      }
+      setAuthenticatedSession(loggedInUser, accessToken, expiresAt);
 
       toast.success(
-        profile?.name
-          ? `Welcome back, ${profile.name.split(" ")[0]}!`
+        loggedInUser.name
+          ? `Welcome back, ${loggedInUser.name.split(" ")[0]}!`
           : "Welcome back to the Maison",
       );
 
-      if (redirect) {
-        router.push(redirect);
-      } else if (profile?.role === "admin") {
-        router.push("/admin");
-      } else {
-        router.push("/");
-      }
+      const target = redirect
+        ? sanitizeRedirectPath(redirect, "/")
+        : loggedInUser.role === "admin"
+          ? "/admin"
+          : "/";
+      router.replace(target);
     } catch (err: any) {
       toast.error(err.message || "Invalid credentials. Please try again.");
     } finally {

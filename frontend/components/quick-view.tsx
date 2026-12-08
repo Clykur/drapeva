@@ -41,7 +41,10 @@ export function QuickView() {
         <img
           src={quickView.image}
           alt={quickView.name}
-          className="h-72 w-full object-cover md:h-full"
+          width={500}
+          height={667}
+          decoding="async"
+          className="h-72 w-full object-cover md:h-[520px] md:aspect-[3/4]"
         />
         <div className="flex flex-col overflow-y-auto p-7 md:p-10 hide-scrollbar">
           <p className="eyebrow">{quickView?.collection_id}</p>

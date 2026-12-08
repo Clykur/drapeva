@@ -32,6 +32,7 @@ import {
 } from "recharts";
 import { AdminLayout } from "@/components/admin/admin-layout";
 import { AnalyticsNav } from "@/components/admin/analytics-nav";
+import { RecoveryStateCard } from "@/components/error-boundary";
 import { adminStatsApi } from "@/lib/api";
 import { formatINR } from "@/lib/types";
 import Link from "next/link";
@@ -52,7 +53,20 @@ export default function AnalyticsOverview() {
   const isLoading = results.some((r) => r.isLoading);
   const isError = results.some((r) => r.isError);
 
-  if (isLoading || isError || !results[0].data) {
+  if (isError) {
+    return (
+      <AdminLayout title="Business Intelligence" subtitle="Platform Overview">
+        <AnalyticsNav />
+        <RecoveryStateCard
+          title="Analytics Unavailable"
+          message="Unable to load business intelligence metrics. Please retry."
+          onRetry={() => results.forEach((r) => void r.refetch())}
+        />
+      </AdminLayout>
+    );
+  }
+
+  if (isLoading || !results[0].data) {
     return (
       <AdminLayout title="Business Intelligence" subtitle="Platform Overview">
         <AnalyticsNav />

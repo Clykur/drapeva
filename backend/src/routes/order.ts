@@ -3,6 +3,7 @@ import { z } from "zod";
 import { authenticateJWT, requireRole, AuthenticatedRequest } from "../middlewares/auth.js";
 import { EmailService } from "../services/email.js";
 import { supabase } from "../services/supabase.js";
+import { CacheService } from "../services/redis.js";
 
 const router = Router();
 
@@ -83,6 +84,10 @@ router.post("/validate-coupon", async (req: Request, res: Response) => {
 // Get all active coupons
 router.get("/coupons", async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const cacheKey = "maaya:coupons:active";
+    const cached = await CacheService.get<any[]>(cacheKey);
+    if (cached) return res.json(cached);
+
     const { data: coupons, error } = await supabase
       .from("coupons")
       .select("*")
@@ -92,6 +97,7 @@ router.get("/coupons", async (req: Request, res: Response, next: NextFunction) =
       return res.status(500).json({ error: error.message });
     }
 
+    await CacheService.set(cacheKey, coupons, 300);
     res.json(coupons);
   } catch (err) {
     next(err);
@@ -110,15 +116,26 @@ router.post(
       let subtotal = 0;
       const verifiedItems = [];
 
-      // Fetch variants and products to calculate subtotal and check stock
-      for (const item of data.items) {
-        const { data: variant, error: varErr } = await supabase
-          .from("ProductVariant")
-          .select("*, product:products(*)")
-          .eq("id", item.variantId)
-          .maybeSingle();
+      // Batch-fetch all variants and their products/images to avoid N+1 queries
+      const variantIds = Array.from(new Set(data.items.map((item) => item.variantId)));
+      const { data: variants, error: varErr } = await supabase
+        .from("ProductVariant")
+        .select("*, product:products(*, product_images(*))")
+        .in("id", variantIds);
 
-        if (varErr || !variant) {
+      if (varErr) {
+        return res.status(400).json({ error: varErr.message });
+      }
+
+      const variantMap = new Map<string, any>();
+      for (const v of variants || []) {
+        variantMap.set(v.id, v);
+      }
+
+      // Calculate subtotal and verify stock
+      for (const item of data.items) {
+        const variant = variantMap.get(item.variantId);
+        if (!variant) {
           return res.status(400).json({ error: `Product variant ${item.variantId} not found` });
         }
 
@@ -420,34 +437,61 @@ router.post(
       const items = Array.isArray(order.items) ? order.items : [];
       let refundAmount = 0;
       const updatedItems = [];
+      const cancelledItems = [];
 
       for (const item of items) {
         if (itemIds.includes(item.variantId) || itemIds.includes(item.id)) {
           refundAmount += item.total;
-          // Revert stock in ProductVariant
-          const { data: variant } = await supabase
-            .from("ProductVariant")
-            .select("stock")
-            .eq("id", item.variantId)
-            .maybeSingle();
-
-          if (variant) {
-            await supabase
-              .from("ProductVariant")
-              .update({ stock: (variant.stock || 0) + item.quantity })
-              .eq("id", item.variantId);
-          }
-
-          // Create inventory release movement
-          await supabase.from("inventory_movements").insert({
-            variant_id: item.variantId,
-            quantity: item.quantity,
-            type: "RELEASE",
-            notes: `Cancelled from Order ${id}`,
-          });
+          cancelledItems.push(item);
         } else {
           updatedItems.push(item);
         }
+      }
+
+      if (cancelledItems.length > 0) {
+        const cancelVariantIds = Array.from(
+          new Set(cancelledItems.map((i: any) => i.variantId).filter(Boolean)),
+        );
+        const { data: variants } =
+          cancelVariantIds.length > 0
+            ? await supabase.from("ProductVariant").select("id, stock").in("id", cancelVariantIds)
+            : { data: [] };
+
+        const stockDeltaByVariant = new Map<string, number>();
+        const movements = [];
+        for (const item of cancelledItems) {
+          if (item.variantId) {
+            stockDeltaByVariant.set(
+              item.variantId,
+              (stockDeltaByVariant.get(item.variantId) || 0) + item.quantity,
+            );
+            movements.push({
+              variant_id: item.variantId,
+              quantity: item.quantity,
+              type: "RELEASE",
+              notes: `Cancelled from Order ${id}`,
+            });
+          }
+        }
+
+        const variantMap = new Map<string, number>();
+        for (const v of variants || []) {
+          variantMap.set(v.id, v.stock || 0);
+        }
+
+        await Promise.all([
+          ...Array.from(stockDeltaByVariant.entries())
+            .filter(([variantId]) => variantMap.has(variantId))
+            .map(([variantId, delta]) =>
+              supabase
+                .from("ProductVariant")
+                .update({ stock: variantMap.get(variantId)! + delta })
+                .eq("id", variantId),
+            ),
+          movements.length > 0
+            ? supabase.from("inventory_movements").insert(movements)
+            : Promise.resolve(),
+        ]);
       }
 
       if (updatedItems.length === 0) {
@@ -622,28 +666,53 @@ router.put(
       }
 
       if (status === "approved" || status === "refunded") {
-        // Log movement back to inventory
+        // Log movement back to inventory in batch
         const retItems = Array.isArray(retReq.items) ? retReq.items : [];
-        for (const item of retItems) {
-          const { data: variant } = await supabase
-            .from("ProductVariant")
-            .select("stock")
-            .eq("id", item.variantId)
-            .maybeSingle();
+        const retVariantIds = Array.from(
+          new Set(retItems.map((i: any) => i.variantId).filter(Boolean)),
+        );
 
-          if (variant) {
-            await supabase
-              .from("ProductVariant")
-              .update({ stock: (variant.stock || 0) + item.quantity })
-              .eq("id", item.variantId);
+        if (retVariantIds.length > 0) {
+          const { data: variants } = await supabase
+            .from("ProductVariant")
+            .select("id, stock")
+            .in("id", retVariantIds);
+
+          const variantMap = new Map<string, number>();
+          for (const v of variants || []) {
+            variantMap.set(v.id, v.stock || 0);
           }
 
-          await supabase.from("inventory_movements").insert({
-            variant_id: item.variantId,
-            quantity: item.quantity,
-            type: "RESTOCK",
-            notes: `Restocked from Return ${returnId}`,
-          });
+          const restockDeltaByVariant = new Map<string, number>();
+          const movements = [];
+          for (const item of retItems) {
+            if (item.variantId) {
+              restockDeltaByVariant.set(
+                item.variantId,
+                (restockDeltaByVariant.get(item.variantId) || 0) + item.quantity,
+              );
+              movements.push({
+                variant_id: item.variantId,
+                quantity: item.quantity,
+                type: "RESTOCK",
+                notes: `Restocked from Return ${returnId}`,
+              });
+            }
+          }
+
+          await Promise.all([
+            ...Array.from(restockDeltaByVariant.entries())
+              .filter(([variantId]) => variantMap.has(variantId))
+              .map(([variantId, delta]) =>
+                supabase
+                  .from("ProductVariant")
+                  .update({ stock: variantMap.get(variantId)! + delta })
+                  .eq("id", variantId),
+              ),
+            movements.length > 0
+              ? supabase.from("inventory_movements").insert(movements)
+              : Promise.resolve(),
+          ]);
         }
 
         // Update order status if completely returned

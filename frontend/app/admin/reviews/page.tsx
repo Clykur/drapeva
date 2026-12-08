@@ -22,20 +22,36 @@ export default function AdminReviews() {
 
   const approveMut = useMutation({
     mutationFn: reviewsApi.approve,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-reviews"] });
+    onMutate: async (id: string) => {
+      await qc.cancelQueries({ queryKey: ["admin-reviews"] });
+      const prev = qc.getQueryData<Review[]>(["admin-reviews"]);
+      qc.setQueryData<Review[]>(["admin-reviews"], (old = []) =>
+        old.map((r) => (r.id === id ? { ...r, is_approved: true } : r)),
+      );
       toast.success("Review approved");
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-reviews"], ctx.prev);
+      toast.error(e?.message || "Failed to approve review. Changes reverted.");
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["admin-reviews"] }),
   });
 
   const deleteMut = useMutation({
     mutationFn: reviewsApi.delete,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-reviews"] });
+    onMutate: async (id: string) => {
+      await qc.cancelQueries({ queryKey: ["admin-reviews"] });
+      const prev = qc.getQueryData<Review[]>(["admin-reviews"]);
+      qc.setQueryData<Review[]>(["admin-reviews"], (old = []) => old.filter((r) => r.id !== id));
       toast.success("Review deleted");
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-reviews"], ctx.prev);
+      toast.error(e?.message || "Failed to delete review. Changes reverted.");
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["admin-reviews"] }),
   });
 
   const filtered = reviews.filter((r: Review) => {

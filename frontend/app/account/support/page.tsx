@@ -74,41 +74,105 @@ export default function Support() {
   });
 
   const createMut = useMutation({
-    mutationFn: () =>
+    mutationFn: (payload: typeof form) =>
       supportApi.createTicket({
         user_id: user!.id,
-        order_id: form.order_id || undefined,
-        subject: form.subject,
-        category: form.category,
+        order_id: payload.order_id || undefined,
+        subject: payload.subject,
+        category: payload.category,
         customer_name: user!.name || user!.email,
         customer_email: user!.email,
-        message: form.message,
+        message: payload.message,
       }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["my-support-tickets"] });
+    onMutate: async (payload) => {
+      await qc.cancelQueries({ queryKey: ["my-support-tickets", user?.id] });
+      const prev = qc.getQueryData<SupportTicket[]>(["my-support-tickets", user?.id]);
+      const now = new Date().toISOString();
+      const tempTicket: SupportTicket = {
+        id: `temp-${Date.now()}`,
+        user_id: user!.id,
+        order_id: payload.order_id || null,
+        ticket_number: "PENDING",
+        subject: payload.subject,
+        category: payload.category as SupportTicket["category"],
+        status: "open",
+        priority: "normal",
+        customer_name: user!.name || user!.email,
+        customer_email: user!.email,
+        resolved_at: null,
+        created_at: now,
+        updated_at: now,
+        messages: [
+          {
+            id: `temp-msg-${Date.now()}`,
+            ticket_id: "temp",
+            sender_type: "customer",
+            sender_id: user!.id,
+            sender_name: user!.name || user!.email,
+            message: payload.message,
+            attachments: [],
+            created_at: now,
+          },
+        ],
+      };
+      qc.setQueryData<SupportTicket[]>(["my-support-tickets", user?.id], (old = []) => [
+        tempTicket,
+        ...old,
+      ]);
       toast.success("Support ticket created. We'll respond within 24 hours.");
       setShowForm(false);
       setForm({ subject: "", category: "order_issue", order_id: "", message: "" });
+      return { prev, prevForm: payload };
     },
-    onError: (e: any) => toast.error(e.message || "Failed to create ticket"),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["my-support-tickets", user?.id], ctx.prev);
+      if (ctx?.prevForm) {
+        setForm(ctx.prevForm);
+        setShowForm(true);
+      }
+      toast.error(e?.message || "Failed to create ticket. Changes reverted.");
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["my-support-tickets"] }),
   });
 
   const replyMut = useMutation({
-    mutationFn: ({ ticketId }: { ticketId: string }) =>
+    mutationFn: ({ ticketId, message }: { ticketId: string; message: string }) =>
       supportApi.addMessage(ticketId, {
         ticket_id: ticketId,
         sender_type: "customer",
         sender_id: user!.id,
         sender_name: user!.name || user!.email,
-        message: replyMsg,
+        message,
         attachments: [],
       }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["my-support-tickets"] });
+    onMutate: async ({ ticketId, message }) => {
+      await qc.cancelQueries({ queryKey: ["my-support-tickets", user?.id] });
+      const prev = qc.getQueryData<SupportTicket[]>(["my-support-tickets", user?.id]);
+      const tempMsg = {
+        id: `temp-${Date.now()}`,
+        ticket_id: ticketId,
+        sender_type: "customer" as const,
+        sender_id: user!.id,
+        sender_name: user!.name || user!.email,
+        message,
+        attachments: [],
+        created_at: new Date().toISOString(),
+      };
+      qc.setQueryData<SupportTicket[]>(["my-support-tickets", user?.id], (old = []) =>
+        old.map((t) =>
+          t.id === ticketId ? { ...t, messages: [...(t.messages || []), tempMsg] } : t,
+        ),
+      );
       toast.success("Reply sent");
       setReplyMsg("");
+      return { prev, prevReply: message };
     },
-    onError: (e: any) => toast.error(e.message || "Failed to send reply"),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["my-support-tickets", user?.id], ctx.prev);
+      if (ctx?.prevReply) setReplyMsg(ctx.prevReply);
+      toast.error(e?.message || "Failed to send reply. Changes reverted.");
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["my-support-tickets"] }),
   });
 
   return (
@@ -132,7 +196,7 @@ export default function Support() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            createMut.mutate();
+            createMut.mutate(form);
           }}
           className="border border-border p-6 space-y-5 bg-champagne/10"
         >
@@ -330,7 +394,7 @@ export default function Support() {
                           <button
                             onClick={() => {
                               if (!replyMsg.trim()) return;
-                              replyMut.mutate({ ticketId: ticket.id });
+                              replyMut.mutate({ ticketId: ticket.id, message: replyMsg });
                             }}
                             disabled={replyMut.isPending || !replyMsg.trim()}
                             className="bg-foreground text-background px-4 text-xs uppercase tracking-wider hover:bg-gold hover:text-gold-foreground transition-colors disabled:opacity-50 shrink-0"

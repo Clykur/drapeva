@@ -1,7 +1,7 @@
 import "./config/env.js";
 import app from "./app.js";
-import { startBackupScheduler } from "./utils/backup.js";
-import { startInventoryScheduler } from "./routes/inventory.js";
+import { startBackupScheduler, stopBackupScheduler } from "./utils/backup.js";
+import { startInventoryScheduler, stopInventoryScheduler } from "./routes/inventory.js";
 import { logger } from "./utils/logger.js";
 
 const PORT = process.env.PORT || 5000;
@@ -17,9 +17,15 @@ const server = app.listen(PORT, () => {
   });
 });
 
-process.on("SIGTERM", () => {
-  logger.info("SIGTERM received — shutting down gracefully");
+function shutdown(signal: string) {
+  logger.info(`${signal} received — shutting down gracefully`);
+  stopBackupScheduler();
+  stopInventoryScheduler();
   server.close(() => {
     logger.info("Server shut down cleanly");
+    process.exit(0);
   });
-});
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));

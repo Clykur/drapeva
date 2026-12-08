@@ -1,13 +1,21 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { Router, Request, Response, NextFunction } from "express";
+import crypto from "crypto";
+import { Router, Request, Response, NextFunction, CookieOptions } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import env from "../config/env.js";
 import { EmailService } from "../services/email.js";
-import { authenticateJWT, AuthenticatedRequest } from "../middlewares/auth.js";
+import {
+  ACCESS_COOKIE_NAME,
+  authenticateJWT,
+  AuthenticatedRequest,
+  REFRESH_COOKIE_NAME,
+} from "../middlewares/auth.js";
 import { supabase } from "../services/supabase.js";
 import { TotpService } from "../utils/totp.js";
+import { CommonSchemas } from "../utils/schemas.js";
+import { logger } from "../utils/logger.js";
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -19,9 +27,6 @@ if (!JWT_SECRET || !JWT_REFRESH_SECRET) {
   );
 }
 
-import { CommonSchemas } from "../utils/schemas.js";
-
-// Validation Schemas
 const RegisterSchema = z.object({
   email: CommonSchemas.email,
   password: z.string().min(6),
@@ -34,22 +39,72 @@ const LoginSchema = z.object({
   password: z.string(),
 });
 
-// Helper to generate tokens
-function generateTokens(user: { id: string; email: string; role: "CUSTOMER" | "ADMIN" }) {
-  const accessToken = jwt.sign({ id: user.id, email: user.email, role: user.role }, JWT_SECRET!, {
+// Track recently rotated refresh token hashes to prevent concurrent refresh races
+const inflightBackendRefresh = new Map<
+  string,
+  Promise<{ accessToken: string; refreshToken: string; user: any }>
+>();
+const rotatedRefreshGraceCache = new Map<
+  string,
+  { accessToken: string; refreshToken: string; expiresAt: number }
+>();
+
+function hashToken(token: string): string {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+function getCookieOpts(maxAgeMs: number): CookieOptions {
+  const isProd = process.env.NODE_ENV === "production";
+  return {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: "lax",
+    path: "/",
+    maxAge: maxAgeMs,
+  };
+}
+
+function setAuthCookies(res: Response, accessToken: string, refreshToken: string) {
+  res.cookie(ACCESS_COOKIE_NAME, accessToken, getCookieOpts(15 * 60 * 1000));
+  res.cookie(REFRESH_COOKIE_NAME, refreshToken, getCookieOpts(7 * 24 * 60 * 60 * 1000));
+}
+
+function clearAuthCookies(res: Response) {
+  const isProd = process.env.NODE_ENV === "production";
+  const clearOpts: CookieOptions = {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+  };
+  res.cookie(ACCESS_COOKIE_NAME, "", clearOpts);
+  res.cookie(REFRESH_COOKIE_NAME, "", clearOpts);
+}
+
+function generateTokens(user: {
+  id: string;
+  email: string;
+  role: "CUSTOMER" | "ADMIN";
+  sessionId?: string;
+}) {
+  const jti = crypto.randomUUID();
+  const payload = {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    ...(user.sessionId ? { sessionId: user.sessionId } : {}),
+  };
+  const accessToken = jwt.sign(payload, JWT_SECRET!, {
     expiresIn: "15m",
     audience: "drapeva-app",
     issuer: "drapeva-api",
   });
-  const refreshToken = jwt.sign(
-    { id: user.id, email: user.email, role: user.role },
-    JWT_REFRESH_SECRET!,
-    {
-      expiresIn: "7d",
-      audience: "drapeva-app",
-      issuer: "drapeva-api",
-    },
-  );
+  const refreshToken = jwt.sign({ ...payload, jti }, JWT_REFRESH_SECRET!, {
+    expiresIn: "7d",
+    audience: "drapeva-app",
+    issuer: "drapeva-api",
+  });
   return { accessToken, refreshToken };
 }
 
@@ -116,14 +171,12 @@ router.post("/register", async (req: Request, res: Response, next: NextFunction)
       return res.status(500).json({ error: profileError.message });
     }
 
-    // Send Welcome Email
-    await EmailService.sendWelcomeEmail(profile.email, profile.name);
+    await EmailService.sendWelcomeEmail(profile.email, profile.name).catch(() => {});
 
-    // Write Audit Log
     await supabase.from("AuditLog").insert({
       userId: profile.id,
       action: "USER_REGISTER",
-      details: `Registered email: ${profile.email}`,
+      details: `Registered user ${profile.id}`,
     });
 
     const userObj = {
@@ -134,9 +187,10 @@ router.post("/register", async (req: Request, res: Response, next: NextFunction)
     };
 
     const tokens = generateTokens(userObj);
+    setAuthCookies(res, tokens.accessToken, tokens.refreshToken);
     res.status(201).json({
       user: userObj,
-      ...tokens,
+      accessToken: tokens.accessToken,
     });
   } catch (err) {
     if (err instanceof z.ZodError) {
@@ -168,7 +222,8 @@ router.post("/login", async (req: Request, res: Response, next: NextFunction) =>
     const authUser = signInData?.user;
 
     if (signInError || !authUser) {
-      return res.status(400).json({ error: signInError?.message || "Invalid credentials" });
+      logger.warn("Backend login failed", { category: "AUTH_FAILURE" });
+      return res.status(401).json({ error: signInError?.message || "Invalid credentials" });
     }
 
     let { data: profile } = await supabase
@@ -198,7 +253,6 @@ router.post("/login", async (req: Request, res: Response, next: NextFunction) =>
       profile = newProfile;
     }
 
-    // 2FA Verification if enabled
     if (profile.two_factor_enabled) {
       const { twoFactorCode } = req.body;
       if (!twoFactorCode) {
@@ -212,7 +266,6 @@ router.post("/login", async (req: Request, res: Response, next: NextFunction) =>
       }
     }
 
-    // Write Session Log
     const { data: session, error: sessionErr } = await supabase
       .from("UserSession")
       .insert({
@@ -227,11 +280,10 @@ router.post("/login", async (req: Request, res: Response, next: NextFunction) =>
       return res.status(500).json({ error: sessionErr.message });
     }
 
-    // Write Audit Log
     await supabase.from("AuditLog").insert({
       userId: profile.id,
       action: "USER_LOGIN",
-      details: `Logged in user: ${profile.email} (Session ID: ${session.id})`,
+      details: `Logged in user ${profile.id}`,
     });
 
     const userObj = {
@@ -239,13 +291,20 @@ router.post("/login", async (req: Request, res: Response, next: NextFunction) =>
       email: profile.email || "",
       name: profile.name || "",
       role: (profile.role || "customer").toUpperCase() as "CUSTOMER" | "ADMIN",
+      sessionId: session.id,
     };
 
     const tokens = generateTokens(userObj);
+    setAuthCookies(res, tokens.accessToken, tokens.refreshToken);
     res.json({
-      user: userObj,
+      user: {
+        id: userObj.id,
+        email: userObj.email,
+        name: userObj.name,
+        role: userObj.role,
+      },
       sessionId: session.id,
-      ...tokens,
+      accessToken: tokens.accessToken,
     });
   } catch (err) {
     if (err instanceof z.ZodError) {
@@ -255,36 +314,120 @@ router.post("/login", async (req: Request, res: Response, next: NextFunction) =>
   }
 });
 
-// 3. Refresh Access Token
-router.post("/refresh", async (req: Request, res: Response) => {
-  const { refreshToken } = req.body;
-  if (!refreshToken) {
+// 3. Refresh Access Token (with Rotation + Single-Flight Concurrency Protection + Revocation Check)
+router.post("/refresh", async (req: AuthenticatedRequest, res: Response) => {
+  const refreshToken = req.cookies?.[REFRESH_COOKIE_NAME] || req.body?.refreshToken;
+  if (!refreshToken || typeof refreshToken !== "string") {
     return res.status(401).json({ error: "Refresh token is required" });
   }
 
-  jwt.verify(
-    refreshToken,
-    JWT_REFRESH_SECRET!,
-    { audience: "drapeva-app", issuer: "drapeva-api" },
-    (err: any, decoded: any) => {
-      if (err) {
-        return res.status(403).json({ error: "Invalid refresh token" });
+  const tokenHash = hashToken(refreshToken);
+
+  // Grace cache for concurrent duplicate refresh requests with the same token within 10s
+  const cached = rotatedRefreshGraceCache.get(tokenHash);
+  if (cached && cached.expiresAt > Date.now()) {
+    setAuthCookies(res, cached.accessToken, cached.refreshToken);
+    return res.json({ accessToken: cached.accessToken });
+  }
+
+  let existingPromise = inflightBackendRefresh.get(tokenHash);
+  if (!existingPromise) {
+    existingPromise = (async () => {
+      const decoded = await new Promise<{
+        id: string;
+        email: string;
+        role: "CUSTOMER" | "ADMIN";
+        sessionId?: string;
+      }>((resolve, reject) => {
+        jwt.verify(
+          refreshToken,
+          JWT_REFRESH_SECRET!,
+          { audience: "drapeva-app", issuer: "drapeva-api" },
+          (err: any, payload: any) => {
+            if (err || !payload) return reject(err || new Error("Invalid refresh token"));
+            resolve(payload);
+          },
+        );
+      });
+
+      if (decoded.sessionId) {
+        const { data: sessionRow } = await supabase
+          .from("UserSession")
+          .select("isActive")
+          .eq("id", decoded.sessionId)
+          .maybeSingle();
+
+        if (sessionRow && sessionRow.isActive === false) {
+          throw new Error("SESSION_REVOKED");
+        }
       }
 
-      const user = decoded as { id: string; email: string; role: "CUSTOMER" | "ADMIN" };
-      const accessToken = jwt.sign(
-        { id: user.id, email: user.email, role: user.role },
-        JWT_SECRET!,
-        {
-          expiresIn: "15m",
-          audience: "drapeva-app",
-          issuer: "drapeva-api",
-        },
-      );
+      const rotated = generateTokens({
+        id: decoded.id,
+        email: decoded.email,
+        role: decoded.role,
+        sessionId: decoded.sessionId,
+      });
 
-      res.json({ accessToken });
-    },
-  );
+      rotatedRefreshGraceCache.set(tokenHash, {
+        accessToken: rotated.accessToken,
+        refreshToken: rotated.refreshToken,
+        expiresAt: Date.now() + 10_000,
+      });
+      // Prune stale grace entries
+      for (const [k, v] of rotatedRefreshGraceCache.entries()) {
+        if (v.expiresAt <= Date.now()) rotatedRefreshGraceCache.delete(k);
+      }
+
+      return { ...rotated, user: decoded };
+    })().finally(() => {
+      inflightBackendRefresh.delete(tokenHash);
+    });
+
+    inflightBackendRefresh.set(tokenHash, existingPromise);
+  }
+
+  try {
+    const result = await existingPromise;
+    setAuthCookies(res, result.accessToken, result.refreshToken);
+    return res.json({ accessToken: result.accessToken });
+  } catch (err: any) {
+    clearAuthCookies(res);
+    logger.warn("Backend token refresh failed", {
+      category: err?.message === "SESSION_REVOKED" ? "SESSION_EXPIRED" : "TOKEN_REFRESH_FAILED",
+    });
+    return res.status(401).json({ error: "Invalid or expired refresh token" });
+  }
+});
+
+// 3b. Logout (revokes server-side UserSession and clears HttpOnly cookies)
+router.post("/logout", async (req: AuthenticatedRequest, res: Response) => {
+  const token = req.cookies?.[ACCESS_COOKIE_NAME] || req.headers.authorization?.split(" ")[1];
+  const refreshToken = req.cookies?.[REFRESH_COOKIE_NAME] || req.body?.refreshToken;
+
+  for (const candidate of [token, refreshToken]) {
+    if (!candidate) continue;
+    try {
+      const secret = candidate === token ? JWT_SECRET! : JWT_REFRESH_SECRET!;
+      const decoded = jwt.verify(candidate, secret, {
+        audience: "drapeva-app",
+        issuer: "drapeva-api",
+      }) as { sessionId?: string };
+
+      if (decoded?.sessionId) {
+        await supabase
+          .from("UserSession")
+          .update({ isActive: false, updatedAt: new Date().toISOString() })
+          .eq("id", decoded.sessionId);
+      }
+      break;
+    } catch {
+      // ignore invalid token on logout; still clear cookies
+    }
+  }
+
+  clearAuthCookies(res);
+  res.json({ success: true });
 });
 
 // 4. Request Forgot Password
@@ -306,7 +449,7 @@ router.post("/forgot-password", async (req: Request, res: Response, next: NextFu
         audience: "drapeva-app",
         issuer: "drapeva-api",
       });
-      const resetLink = `${env.FRONTEND_URL}/auth/reset-password?token=${resetToken}&email=${encodeURIComponent(email)}`;
+      const resetLink = `${env.FRONTEND_URL}/reset-password?token=${resetToken}&email=${encodeURIComponent(email)}`;
 
       await EmailService.sendEmail(
         email,

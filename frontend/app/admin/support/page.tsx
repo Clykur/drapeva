@@ -35,30 +35,61 @@ export default function AdminSupport() {
   const updateStatusMut = useMutation({
     mutationFn: ({ id, status }: { id: string; status: string }) =>
       supportApi.updateTicketStatus(id, status),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-tickets"] });
+    onMutate: async ({ id, status }) => {
+      await qc.cancelQueries({ queryKey: ["admin-tickets"] });
+      const prev = qc.getQueryData<SupportTicket[]>(["admin-tickets"]);
+      qc.setQueryData<SupportTicket[]>(["admin-tickets"], (old = []) =>
+        old.map((t) => (t.id === id ? { ...t, status: status as SupportTicket["status"] } : t)),
+      );
       toast.success("Ticket status updated");
       setEditingStatus(null);
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message || "Failed to update status"),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-tickets"], ctx.prev);
+      toast.error(e?.message || "Failed to update status. Changes reverted.");
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["admin-tickets"] }),
   });
 
   const replyMut = useMutation({
-    mutationFn: ({ ticketId }: { ticketId: string }) =>
+    mutationFn: ({ ticketId, message }: { ticketId: string; message: string }) =>
       supportApi.addMessage(ticketId, {
         ticket_id: ticketId,
         sender_type: "admin",
         sender_id: user?.id || null,
         sender_name: user?.name || "Drapeva Support",
-        message: replyMsg,
+        message,
         attachments: [],
       }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-tickets"] });
+    onMutate: async ({ ticketId, message }) => {
+      await qc.cancelQueries({ queryKey: ["admin-tickets"] });
+      const prev = qc.getQueryData<SupportTicket[]>(["admin-tickets"]);
+      const tempMsg = {
+        id: `temp-${Date.now()}`,
+        ticket_id: ticketId,
+        sender_type: "admin" as const,
+        sender_id: user?.id || null,
+        sender_name: user?.name || "Drapeva Support",
+        message,
+        attachments: [],
+        created_at: new Date().toISOString(),
+      };
+      qc.setQueryData<SupportTicket[]>(["admin-tickets"], (old = []) =>
+        old.map((t) =>
+          t.id === ticketId ? { ...t, messages: [...(t.messages || []), tempMsg] } : t,
+        ),
+      );
       toast.success("Reply sent to customer");
       setReplyMsg("");
+      return { prev, prevReply: message };
     },
-    onError: (e: any) => toast.error(e.message || "Failed to send reply"),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-tickets"], ctx.prev);
+      if (ctx?.prevReply) setReplyMsg(ctx.prevReply);
+      toast.error(e?.message || "Failed to send reply. Changes reverted.");
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["admin-tickets"] }),
   });
 
   const filtered =
@@ -233,7 +264,7 @@ export default function AdminSupport() {
                           <button
                             onClick={() => {
                               if (!replyMsg.trim()) return;
-                              replyMut.mutate({ ticketId: ticket.id });
+                              replyMut.mutate({ ticketId: ticket.id, message: replyMsg });
                             }}
                             disabled={replyMut.isPending || !replyMsg.trim()}
                             className="bg-foreground text-background px-4 text-xs uppercase tracking-wider hover:bg-gold hover:text-gold-foreground transition-colors disabled:opacity-50 shrink-0"

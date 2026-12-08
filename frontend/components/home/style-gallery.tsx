@@ -45,8 +45,11 @@ export function StyleGallery() {
               <img
                 src={img.src}
                 alt="Customer style"
-                className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
+                width={600}
+                height={600}
                 loading="lazy"
+                decoding="async"
+                className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
               />
               <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors duration-300 flex items-center justify-center">
                 <div className="w-12 h-12 rounded-full bg-background/90 text-foreground flex items-center justify-center opacity-0 transform translate-y-4 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300">

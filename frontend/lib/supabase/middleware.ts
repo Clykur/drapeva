@@ -2,95 +2,164 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import type { Database, MakeDatabaseCompat } from "./types";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  buildAuthCookieOptions,
+  clearAuthCookiesOnResponse,
+  isSupabaseAuthCookie,
+  sanitizeRedirectPath,
+  type CookieOptionsInput,
+} from "../auth/cookies";
+import { createFetchWithTimeout, isTransientError } from "../fetch-with-timeout";
+import { logger } from "../logger";
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
     request,
   });
 
+  const nextPath = request.nextUrl.pathname;
+  const allCookies = request.cookies.getAll();
+  const hasSessionCookie = allCookies.some((c) => isSupabaseAuthCookie(c.name));
+
+  const isAdminRoute = nextPath.startsWith("/admin");
+  const isAccountRoute = nextPath.startsWith("/account");
+  const isCheckoutRoute = nextPath.startsWith("/checkout");
+  const isProtectedRoute = isAdminRoute || isAccountRoute || isCheckoutRoute;
+  const isAuthPage = nextPath === "/login" || nextPath === "/register";
+
+  // Fast path: anonymous visitors on public pages with no session cookie
+  // do not need a remote Supabase Auth roundtrip.
+  if (!hasSessionCookie && !isProtectedRoute) {
+    return supabaseResponse;
+  }
+
+  // Protected route with no auth cookie at all -> redirect immediately without network wait
+  if (!hasSessionCookie && isProtectedRoute) {
+    const url = new URL("/login", request.url);
+    url.searchParams.set("redirect", nextPath + request.nextUrl.search);
+    url.searchParams.set(
+      "message",
+      isAdminRoute
+        ? "Please sign in to continue."
+        : isCheckoutRoute
+          ? "Please sign in to continue shopping."
+          : "Please sign in to access your account.",
+    );
+    return NextResponse.redirect(url);
+  }
+
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      global: {
+        fetch: createFetchWithTimeout(5000),
+      },
       cookies: {
         getAll() {
           return request.cookies.getAll();
         },
-        setAll(cookiesToSet: { name: string; value: string; options?: any }[]) {
+        setAll(cookiesToSet: { name: string; value: string; options?: CookieOptionsInput }[]) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
           supabaseResponse = NextResponse.next({
             request,
           });
           cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, options),
+            supabaseResponse.cookies.set(
+              name,
+              value,
+              buildAuthCookieOptions(options, request, value === "") as Parameters<
+                typeof supabaseResponse.cookies.set
+              >[2],
+            ),
           );
         },
       },
     },
   ) as unknown as SupabaseClient<MakeDatabaseCompat<Database>>;
 
-  // Refresh the auth token — wrapped in try/catch so a network failure
-  // in the middleware never blocks the user from loading pages.
-  let user: any = null;
+  let user: { id: string } | null = null;
+  let transientFailure = false;
+
   try {
     const result = await supabase.auth.getUser();
     user = result.data?.user ?? null;
+
+    if (!user && result.error) {
+      if (isTransientError(result.error)) {
+        transientFailure = true;
+        logger.warn("Middleware transient failure reaching Supabase auth", {
+          category: "DB_CONNECTIVITY_FAILED",
+          path: nextPath,
+          error: result.error.message,
+        });
+      } else {
+        // Definitive invalid/expired/revoked session -> purge stale cookies
+        logger.info("Middleware cleared expired/invalid session cookies", {
+          category: "SESSION_EXPIRED",
+          path: nextPath,
+        });
+        clearAuthCookiesOnResponse(
+          supabaseResponse,
+          allCookies.map((c) => c.name),
+          request,
+        );
+      }
+    }
   } catch (err) {
-    // Network error reaching Supabase from the Edge runtime.
-    // Fall through and let the client-side auth handle protection.
-    console.warn("[middleware] Could not reach Supabase auth endpoint:", (err as any)?.message);
+    transientFailure = true;
+    logger.warn("Middleware exception reaching Supabase auth", {
+      category: "API_TIMEOUT",
+      path: nextPath,
+      error: err,
+    });
   }
 
-  const nextPath = request.nextUrl.pathname;
-
-  // --- Admin route protection ---
-  if (nextPath.startsWith("/admin")) {
-    if (!user) {
-      const url = new URL("/login", request.url);
-      url.searchParams.set("redirect", nextPath);
-      url.searchParams.set("message", "Please sign in to continue.");
-      return NextResponse.redirect(url);
+  // Redirect away from /login or /register if already positively authenticated
+  if (isAuthPage && user) {
+    const redirectTarget = sanitizeRedirectPath(request.nextUrl.searchParams.get("redirect"), "/");
+    const redirectResponse = NextResponse.redirect(new URL(redirectTarget, request.url));
+    for (const cookie of supabaseResponse.cookies.getAll()) {
+      redirectResponse.cookies.set(cookie);
     }
+    return redirectResponse;
+  }
+
+  // Protected routes: redirect only when positively unauthenticated (not on transient outage;
+  // transient outages fall through to client-side session restoration with retry UI).
+  if (isProtectedRoute && !user && !transientFailure) {
+    const url = new URL("/login", request.url);
+    url.searchParams.set("redirect", nextPath + request.nextUrl.search);
+    url.searchParams.set(
+      "message",
+      isAdminRoute
+        ? "Your session has expired. Please sign in again."
+        : isCheckoutRoute
+          ? "Please sign in to continue shopping."
+          : "Please sign in to access your account.",
+    );
+    const redirectResponse = NextResponse.redirect(url);
+    clearAuthCookiesOnResponse(
+      redirectResponse,
+      allCookies.map((c) => c.name),
+      request,
+    );
+    return redirectResponse;
+  }
+
+  // Admin role check
+  if (isAdminRoute && user) {
     try {
       const { data: profile } = await supabase
         .from("profiles")
         .select("role")
         .eq("id", user.id)
         .maybeSingle();
-      if (profile?.role !== "admin") {
-        return NextResponse.redirect(new URL("/?error=unauthorized", request.url));
+      if (profile && profile.role !== "admin") {
+        return NextResponse.redirect(new URL("/access-denied", request.url));
       }
     } catch {
-      // Profile fetch failed — allow through; page-level guards will handle it.
-    }
-  }
-
-  // --- Account & Dashboard route protection ---
-  // Only redirect when we POSITIVELY know the user is not authenticated
-  // (i.e. getUser() succeeded and returned null). If fetch failed, let
-  // the client-side DashboardLayout guard handle it instead.
-  if (nextPath.startsWith("/account")) {
-    // Only redirect if we were able to reach Supabase AND user is null
-    if (user === null) {
-      // Check if the fetch succeeded by verifying supabase was reachable:
-      // We use a lightweight session check from the cookies themselves to
-      // avoid an extra network call.
-      const hasSessionCookie = request.cookies
-        .getAll()
-        .some(
-          (c) =>
-            c.name.startsWith("sb-") &&
-            (c.name.includes("-auth-token") || c.name.includes("access-token")),
-        );
-
-      if (!hasSessionCookie) {
-        const url = new URL("/login", request.url);
-        url.searchParams.set("redirect", nextPath);
-        url.searchParams.set("message", "Please sign in to access your account.");
-        return NextResponse.redirect(url);
-      }
-      // Has a session cookie but getUser failed (network issue) — allow through.
-      // The client-side auth will validate the session.
+      // Profile fetch failed — AdminLayout will verify role on the client
     }
   }
 

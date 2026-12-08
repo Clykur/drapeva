@@ -8,6 +8,7 @@ import { AdminLayout } from "@/components/admin/admin-layout";
 import { ImageUploader } from "@/components/admin/image-uploader";
 import { Pagination } from "@/components/pagination";
 import { productsApi, categoriesApi, collectionsApi } from "@/lib/api";
+import { useProductsStore } from "@/lib/products-store";
 import { formatINR } from "@/lib/types";
 import type { Product, ProductFormData, Category, Collection } from "@/lib/types";
 import { Combobox } from "@/components/combobox";
@@ -76,49 +77,137 @@ function AdminProductsContent() {
   const { data: categories = [] } = useQuery({
     queryKey: ["categories"],
     queryFn: categoriesApi.adminList,
+    staleTime: 30 * 60 * 1000,
   });
   const { data: collections = [] } = useQuery({
     queryKey: ["collections"],
     queryFn: collectionsApi.adminList,
+    staleTime: 30 * 60 * 1000,
   });
+
+  const invalidateProductCaches = () => {
+    qc.invalidateQueries({ queryKey: ["admin-products"] });
+    qc.invalidateQueries({ queryKey: ["shop-products"] });
+    qc.invalidateQueries({ queryKey: ["compare-products-list"] });
+    qc.invalidateQueries({ queryKey: ["search-trending"] });
+    useProductsStore.getState().invalidate();
+  };
 
   // ── Mutations ──────────────────────────────────────────────────────────────
   const createMut = useMutation({
     mutationFn: (data: ProductFormData) => productsApi.create(data),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-products"] });
+    onMutate: async (data) => {
+      await qc.cancelQueries({ queryKey: ["admin-products"] });
+      const prev = qc.getQueryData<Product[]>(["admin-products"]);
+      const tempProd: Product = {
+        id: `temp-${Date.now()}`,
+        product_code: "PENDING",
+        name: data.name,
+        slug: data.slug,
+        description: data.description,
+        price: data.price,
+        sale_price: data.sale_price,
+        category_id: data.category_id || null,
+        collection_id: data.collection_id || null,
+        fabric: data.fabric || null,
+        color: data.color || null,
+        stock_quantity: data.stock_quantity,
+        is_featured: data.is_featured,
+        is_bestseller: data.is_bestseller,
+        is_new_arrival: data.is_new_arrival,
+        seo_title: data.seo_title || null,
+        seo_description: data.seo_description || null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        images: data.images.map((img, i) => ({
+          id: `temp-img-${i}`,
+          product_id: "temp",
+          url: img.url,
+          alt_text: img.alt_text,
+          is_featured: img.is_featured,
+          sort_order: img.sort_order,
+          created_at: new Date().toISOString(),
+        })),
+        category: null,
+        collection: null,
+        image: data.images[0]?.url || "/media/placeholder-saree.jpg",
+        gallery: data.images.map((i) => i.url),
+        inStock: data.stock_quantity > 0,
+      };
+      qc.setQueryData<Product[]>(["admin-products"], (old = []) => [tempProd, ...old]);
       toast.success("Product created");
       resetForm();
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message || "Failed to create product"),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-products"], ctx.prev);
+      toast.error(e?.message || "Failed to create product. Changes reverted.");
+    },
+    onSettled: invalidateProductCaches,
   });
 
   const updateMut = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Partial<ProductFormData> }) =>
       productsApi.update(id, data),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-products"] });
+    onMutate: async ({ id, data }) => {
+      await qc.cancelQueries({ queryKey: ["admin-products"] });
+      const prev = qc.getQueryData<Product[]>(["admin-products"]);
+      qc.setQueryData<Product[]>(["admin-products"], (old = []) =>
+        old.map((p) =>
+          p.id === id
+            ? {
+                ...p,
+                ...data,
+                images: data.images
+                  ? data.images.map((img, i) => ({
+                      id: `temp-img-${i}`,
+                      product_id: id,
+                      url: img.url,
+                      alt_text: img.alt_text,
+                      is_featured: img.is_featured,
+                      sort_order: img.sort_order,
+                      created_at: p.created_at,
+                    }))
+                  : p.images,
+                inStock: data.stock_quantity !== undefined ? data.stock_quantity > 0 : p.inStock,
+              }
+            : p,
+        ),
+      );
       toast.success("Product updated");
       resetForm();
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message || "Failed to update product"),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-products"], ctx.prev);
+      toast.error(e?.message || "Failed to update product. Changes reverted.");
+    },
+    onSettled: invalidateProductCaches,
   });
 
   const deleteMut = useMutation({
     mutationFn: productsApi.delete,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-products"] });
+    onMutate: async (id: string) => {
+      await qc.cancelQueries({ queryKey: ["admin-products"] });
+      const prev = qc.getQueryData<Product[]>(["admin-products"]);
+      qc.setQueryData<Product[]>(["admin-products"], (old = []) => old.filter((p) => p.id !== id));
       toast.success("Product deleted");
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message || "Failed to delete"),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-products"], ctx.prev);
+      toast.error(e?.message || "Failed to delete product. Changes reverted.");
+    },
+    onSettled: invalidateProductCaches,
   });
 
   const duplicateMut = useMutation({
     mutationFn: productsApi.duplicate,
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-products"] });
+      invalidateProductCaches();
       toast.success("Product duplicated");
     },
+    onError: (e: any) => toast.error(e?.message || "Failed to duplicate product"),
   });
 
   // ── Helpers ────────────────────────────────────────────────────────────────
@@ -509,6 +598,10 @@ function AdminProductsContent() {
                                 <img
                                   src={p.images[0].url}
                                   alt={p.name}
+                                  width={40}
+                                  height={40}
+                                  loading="lazy"
+                                  decoding="async"
                                   className="h-full w-full object-cover"
                                 />
                               ) : (

@@ -56,6 +56,10 @@ export function SiteFooter() {
                 <img
                   src="/media/logo.png"
                   alt="Drapeva"
+                  width={128}
+                  height={128}
+                  loading="lazy"
+                  decoding="async"
                   className="h-full w-full rounded-full object-cover"
                 />
               </div>
@@ -267,6 +271,10 @@ export function SiteFooter() {
               <img
                 src="/media/correct.png"
                 alt="*"
+                width={40}
+                height={40}
+                loading="lazy"
+                decoding="async"
                 className="h-8 w-8 md:h-10 md:w-10 opacity-80"
               />
             </div>

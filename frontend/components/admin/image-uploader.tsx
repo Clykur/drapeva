@@ -153,6 +153,10 @@ export function ImageUploader({
                 <img
                   src={img.preview || img.url}
                   alt={img.alt_text}
+                  width={300}
+                  height={400}
+                  loading="lazy"
+                  decoding="async"
                   className="h-full w-full object-cover"
                 />
                 {img.uploading && (

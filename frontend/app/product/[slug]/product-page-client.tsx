@@ -54,28 +54,54 @@ export default function ProductPageClient({ initialProduct, slug }: ProductPageC
     e.preventDefault();
     if (!user || !product) return;
     if (!reviewComment.trim()) return toast.error("Please enter a comment");
-    setReviewSubmitLoading(true);
 
-    try {
-      await reviewsApi.submit({
-        product_id: product.id,
-        rating: reviewRating,
-        title: reviewTitle.trim() || undefined,
-        comment: reviewComment.trim(),
-        user_id: user.id,
-        reviewer_name: user.name || user.email.split("@")[0],
-        reviewer_email: user.email,
+    const submittedPayload = {
+      product_id: product.id,
+      rating: reviewRating,
+      title: reviewTitle.trim() || undefined,
+      comment: reviewComment.trim(),
+      user_id: user.id,
+      reviewer_name: user.name || user.email.split("@")[0],
+      reviewer_email: user.email,
+    };
+
+    const prevRating = reviewRating;
+    const prevTitle = reviewTitle;
+    const prevComment = reviewComment;
+    const prevReviews = qc.getQueryData<Review[]>(["product-reviews", slug]);
+
+    const tempReview: Review = {
+      id: `temp-${Date.now()}`,
+      product_id: product.id,
+      user_id: user.id,
+      reviewer_name: submittedPayload.reviewer_name,
+      reviewer_email: user.email,
+      rating: prevRating,
+      title: prevTitle.trim() || null,
+      comment: prevComment.trim(),
+      is_approved: true,
+      created_at: new Date().toISOString(),
+    };
+
+    // Optimistic UI update: show review & clear form immediately
+    qc.setQueryData<Review[]>(["product-reviews", slug], (old = []) => [tempReview, ...old]);
+    setReviewRating(5);
+    setReviewTitle("");
+    setReviewComment("");
+    toast.success("Review submitted! It will appear once approved.");
+
+    reviewsApi
+      .submit(submittedPayload)
+      .then(() => {
+        qc.invalidateQueries({ queryKey: ["product-reviews", slug] });
+      })
+      .catch((err: any) => {
+        qc.setQueryData(["product-reviews", slug], prevReviews);
+        setReviewRating(prevRating);
+        setReviewTitle(prevTitle);
+        setReviewComment(prevComment);
+        toast.error(err?.message || "Failed to submit review. Changes reverted.");
       });
-      toast.success("Review submitted! It will appear once approved.");
-      setReviewRating(5);
-      setReviewTitle("");
-      setReviewComment("");
-      qc.invalidateQueries({ queryKey: ["product-reviews", slug] });
-    } catch (err: any) {
-      toast.error(err.message || "Failed to submit review");
-    } finally {
-      setReviewSubmitLoading(false);
-    }
   };
 
   const { data: product } = useQuery({
@@ -201,7 +227,11 @@ Thank you!`);
               >
                 <img
                   src={img}
-                  alt=""
+                  alt={`${product.name} view ${i + 1}`}
+                  width={96}
+                  height={128}
+                  loading={i === 0 ? "eager" : "lazy"}
+                  decoding="async"
                   className="h-full w-full object-cover"
                   onError={(e) => {
                     (e.target as HTMLImageElement).src = "/media/placeholder-saree.jpg";

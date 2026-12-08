@@ -1,4 +1,4 @@
-import { exec } from "child_process";
+import { execFile } from "child_process";
 import fs from "fs";
 import path from "path";
 import { getSupabaseClient } from "../services/supabase.js";
@@ -19,9 +19,9 @@ export async function runDatabaseBackup(): Promise<string | null> {
       `-- Drapeva Simulated Database Dump --\n-- Date: ${new Date().toISOString()}\nSELECT 1;`,
     );
   } else {
-    // Run pg_dump
+    // Run pg_dump safely via execFile (no shell interpolation)
     await new Promise<void>((resolve, reject) => {
-      exec(`pg_dump "${dbUrl}" -f "${tempPath}"`, (error) => {
+      execFile("pg_dump", [dbUrl, "-f", tempPath], (error) => {
         if (error) {
           logger.error("[Backup] pg_dump failed", { message: error.message });
           reject(error);
@@ -68,14 +68,25 @@ export async function runDatabaseBackup(): Promise<string | null> {
   return backupFilename;
 }
 
+let backupTimer: ReturnType<typeof setInterval> | null = null;
+
 // Schedule daily database backup (every 24 hours)
 export function startBackupScheduler() {
+  if (backupTimer) return;
   const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
-  setInterval(() => {
+  backupTimer = setInterval(() => {
     runDatabaseBackup().catch((err: unknown) => {
       logger.error("[Backup] Scheduled backup failed", {
         message: err instanceof Error ? err.message : String(err),
       });
     });
   }, TWENTY_FOUR_HOURS);
+  backupTimer.unref?.();
+}
+
+export function stopBackupScheduler() {
+  if (backupTimer) {
+    clearInterval(backupTimer);
+    backupTimer = null;
+  }
 }

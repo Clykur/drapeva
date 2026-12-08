@@ -41,8 +41,11 @@ export function PremiumPackaging() {
             <img
               src="/images/saree_organza.png"
               alt="Premium packaging"
-              className="absolute inset-0 w-full h-full object-cover"
+              width={600}
+              height={750}
               loading="lazy"
+              decoding="async"
+              className="absolute inset-0 w-full h-full object-cover"
             />
           </div>
         </div>

@@ -508,6 +508,10 @@ function OrderCard({
               {item.product_image ? (
                 <img
                   src={item.product_image}
+                  width={36}
+                  height={48}
+                  loading="lazy"
+                  decoding="async"
                   className="h-12 w-9 object-cover border border-border shrink-0"
                   alt={item.product_name}
                 />
@@ -557,6 +561,10 @@ function OrderCard({
                   {item.product_image && (
                     <img
                       src={item.product_image}
+                      width={48}
+                      height={64}
+                      loading="lazy"
+                      decoding="async"
                       className="h-16 w-12 object-cover border border-border shrink-0"
                       alt={item.product_name}
                     />
@@ -680,6 +688,7 @@ export default function OrderHistory() {
     queryKey: ["orders-empty-collections"],
     queryFn: () => collectionsApi.list(),
     enabled: orders.length === 0,
+    staleTime: 30 * 60 * 1000,
   });
 
   const filtered = filter === "all" ? orders : orders.filter((o: any) => o.status === filter);

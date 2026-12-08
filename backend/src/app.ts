@@ -18,7 +18,7 @@ import adminRoutes from "./routes/admin.js";
 import securityRoutes from "./routes/security.js";
 import { getRedisStatus } from "./services/redis.js";
 import { logger } from "./utils/logger.js";
-import { supabase } from "./services/supabase.js";
+import { checkDatabaseHealth } from "./services/supabase.js";
 
 const app = express();
 
@@ -118,6 +118,42 @@ app.use(
 );
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+// Lightweight cookie parser middleware
+app.use((req: Request & { cookies?: Record<string, string> }, _res: Response, next) => {
+  const cookies: Record<string, string> = {};
+  const header = req.headers.cookie;
+  if (header) {
+    for (const part of header.split(";")) {
+      const idx = part.indexOf("=");
+      if (idx === -1) continue;
+      const key = part.slice(0, idx).trim();
+      const val = part.slice(idx + 1).trim();
+      try {
+        cookies[key] = decodeURIComponent(val);
+      } catch {
+        cookies[key] = val;
+      }
+    }
+  }
+  req.cookies = cookies;
+  next();
+});
+
+// Request timeout guard (30s) so hung downstream calls never exhaust sockets
+app.use((req, res, next) => {
+  res.setTimeout(30_000, () => {
+    if (!res.headersSent) {
+      logger.warn(`Request timeout on ${req.method} ${req.originalUrl}`, {
+        category: "API_TIMEOUT",
+        requestId: req.headers["x-request-id"] as string,
+      });
+      res.status(504).json({ error: "Request timed out. Please try again." });
+    }
+  });
+  next();
+});
+
 app.use(idempotency);
 
 // REST Routes
@@ -137,36 +173,29 @@ app.use("/api/security", securityRoutes);
 // Health check & Production readiness check
 app.get(["/health", "/api/health"], async (req: Request, res: Response) => {
   const redisInfo = getRedisStatus();
-  let dbHealthy: boolean;
-  try {
-    const { error } = await supabase.from("profiles").select("id").limit(1);
-    dbHealthy = !error;
-  } catch (_err) {
-    dbHealthy = false;
-  }
+  const db = await checkDatabaseHealth(5000);
 
-  res.json({
-    status: dbHealthy ? "healthy" : "degraded",
+  res.status(db.healthy ? 200 : 503).json({
+    status: db.healthy ? "healthy" : "degraded",
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
     services: {
-      database: dbHealthy ? "up" : "down",
-      cache: redisInfo.isConnected ? "up" : "down",
+      database: db.healthy ? "up" : "down",
+      databaseLatencyMs: db.latencyMs,
+      cache: redisInfo.isConnected ? "up" : "fallback_memory",
     },
   });
 });
 
 app.get("/api/health/readiness", async (req: Request, res: Response) => {
-  try {
-    const { error } = await supabase.from("profiles").select("id").limit(1);
-    if (error) throw error;
-    res.status(200).json({ status: "ready" });
-  } catch (err: unknown) {
-    res.status(503).json({
-      status: "not_ready",
-      error: err instanceof Error ? err.message : String(err),
-    });
+  const db = await checkDatabaseHealth(5000);
+  if (db.healthy) {
+    return res.status(200).json({ status: "ready", latencyMs: db.latencyMs });
   }
+  return res.status(503).json({
+    status: "not_ready",
+    error: db.error || "Database connectivity check failed",
+  });
 });
 
 // Error handling

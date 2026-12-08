@@ -9,9 +9,6 @@ import { CartDrawer } from "@/components/cart-drawer";
 import { QuickView } from "@/components/quick-view";
 import { WhatsAppButton } from "@/components/whatsapp-button";
 
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
-
 export const viewport: Viewport = {
   themeColor: "#ffffff",
 };

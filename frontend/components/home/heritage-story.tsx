@@ -17,6 +17,10 @@ export function HeritageStory() {
               <img
                 src="/images/saree_festive.png"
                 alt="Artisan weaving"
+                width={600}
+                height={750}
+                loading="lazy"
+                decoding="async"
                 className="w-full h-full object-cover grayscale hover:grayscale-0 transition-all duration-1000"
               />
             </div>
@@ -26,6 +30,10 @@ export function HeritageStory() {
               <img
                 src="/images/saree_wedding.png"
                 alt="Thread details"
+                width={500}
+                height={500}
+                loading="lazy"
+                decoding="async"
                 className="w-full h-full object-cover"
               />
             </div>

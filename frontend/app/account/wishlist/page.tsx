@@ -67,6 +67,10 @@ export default function Wishlist() {
                       <img
                         src={image}
                         alt={product.name}
+                        width={600}
+                        height={800}
+                        loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                       />
                     ) : (

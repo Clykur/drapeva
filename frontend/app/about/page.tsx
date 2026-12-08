@@ -33,6 +33,10 @@ export default function AboutUs() {
             key={src}
             src={src}
             alt="Drapeva Saree Collection"
+            width={1600}
+            height={900}
+            loading={i === 0 ? "eager" : "lazy"}
+            decoding="async"
             className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${i === bgIndex ? "opacity-45" : "opacity-0"}`}
           />
         ))}
@@ -88,6 +92,10 @@ export default function AboutUs() {
               <img
                 src="/images/saree_festive.png"
                 alt="Drapeva Saree Collection"
+                width={380}
+                height={507}
+                loading="lazy"
+                decoding="async"
                 className="w-full h-full object-cover grayscale hover:grayscale-0 transition-all duration-1000"
               />
             </div>
@@ -96,6 +104,10 @@ export default function AboutUs() {
               <img
                 src="/images/saree_wedding.png"
                 alt="Saree details"
+                width={240}
+                height={240}
+                loading="lazy"
+                decoding="async"
                 className="w-full h-full object-cover"
               />
             </div>
@@ -109,6 +121,10 @@ export default function AboutUs() {
               <img
                 src="/images/saree_founder.png"
                 alt="Founder of Drapeva"
+                width={380}
+                height={507}
+                loading="lazy"
+                decoding="async"
                 className="w-full h-full object-cover"
               />
             </div>

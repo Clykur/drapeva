@@ -7,7 +7,16 @@ let isConnected = false;
 let hasWarnedError = false;
 
 if (!redisUrl.includes("mock")) {
-  client = createClient({ url: redisUrl });
+  client = createClient({
+    url: redisUrl,
+    socket: {
+      connectTimeout: 5000,
+      reconnectStrategy: (retries) => {
+        if (retries > 5) return false;
+        return Math.min(retries * 500, 3000);
+      },
+    },
+  });
   client.on("error", (err: Error) => {
     if (!hasWarnedError) {
       logger.warn("Redis client warning, caching disabled", { message: err.message });
@@ -24,7 +33,7 @@ if (!redisUrl.includes("mock")) {
     })
     .catch((err: Error) => {
       if (!hasWarnedError) {
-        logger.warn("Failed to connect to Redis — falling back to direct DB queries", {
+        logger.warn("Failed to connect to Redis — falling back to bounded memory cache", {
           message: err.message,
         });
         hasWarnedError = true;
@@ -37,7 +46,22 @@ interface CacheEntry {
   value: unknown;
   expiresAt: number;
 }
+const MAX_MEMORY_CACHE_ENTRIES = 1000;
 const memoryCache = new Map<string, CacheEntry>();
+
+function pruneMemoryCache() {
+  const now = Date.now();
+  for (const [key, entry] of memoryCache.entries()) {
+    if (now > entry.expiresAt) {
+      memoryCache.delete(key);
+    }
+  }
+  while (memoryCache.size >= MAX_MEMORY_CACHE_ENTRIES) {
+    const oldestKey = memoryCache.keys().next().value;
+    if (!oldestKey) break;
+    memoryCache.delete(oldestKey);
+  }
+}
 
 export class CacheService {
   static async get<T>(key: string): Promise<T | null> {
@@ -67,6 +91,7 @@ export class CacheService {
         // fall through to memory cache
       }
     }
+    pruneMemoryCache();
     memoryCache.set(key, {
       value,
       expiresAt: Date.now() + ttlSeconds * 1000,
@@ -107,5 +132,5 @@ export class CacheService {
 }
 
 export function getRedisStatus() {
-  return { isConnected, initialized: !!client };
+  return { isConnected, initialized: !!client, memoryEntries: memoryCache.size };
 }

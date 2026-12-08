@@ -67,6 +67,10 @@ export default function EditorialLookbook() {
           <img
             src="https://images.unsplash.com/photo-1641699862936-be9f49b1c38d?auto=format&fit=crop&w=1200&q=80"
             alt="Curated photoshoot edit"
+            width={800}
+            height={1067}
+            loading="lazy"
+            decoding="async"
             className="w-full h-full object-cover"
           />
           <div className="absolute inset-0 bg-ink/10" />
@@ -89,7 +93,11 @@ export default function EditorialLookbook() {
             <div className="absolute bottom-6 left-6 right-6 z-30 bg-background/95 border border-border p-4 shadow-soft backdrop-blur-md flex items-center gap-4 animate-rise">
               <img
                 src={activeHotspot.product.image}
-                alt=""
+                alt={activeHotspot.product.name}
+                width={60}
+                height={80}
+                loading="lazy"
+                decoding="async"
                 className="h-20 w-15 object-cover border border-border"
               />
               <div className="flex-1 min-w-0">

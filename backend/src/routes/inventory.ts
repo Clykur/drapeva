@@ -145,32 +145,61 @@ router.post(
     }
 
     try {
+      if (updates.length === 0) {
+        return res.json({ success: true, message: "Bulk inventory updated successfully" });
+      }
+
+      const variantIds = Array.from(new Set(updates.map((u: any) => u.variantId).filter(Boolean)));
+      const { data: variants, error: fetchErr } = await supabase
+        .from("ProductVariant")
+        .select("id, stock")
+        .in("id", variantIds);
+
+      if (fetchErr) throw fetchErr;
+
+      const variantMap = new Map<string, number>();
+      for (const v of variants || []) {
+        variantMap.set(v.id, v.stock || 0);
+      }
+
+      const movements: Array<{
+        variant_id: string;
+        quantity: number;
+        type: string;
+        notes: string;
+      }> = [];
+      const finalStockByVariant = new Map<string, number>();
+
       for (const update of updates) {
         const { variantId, quantity } = update;
-        const { data: variant } = await supabase
-          .from("ProductVariant")
-          .select("stock")
-          .eq("id", variantId)
-          .maybeSingle();
-
-        if (!variant) throw new Error(`Variant ${variantId} not found`);
-
-        const difference = quantity - (variant.stock || 0);
-
-        const { error: updErr } = await supabase
-          .from("ProductVariant")
-          .update({ stock: quantity })
-          .eq("id", variantId);
-
-        if (updErr) throw updErr;
-
-        const { error: movErr } = await supabase.from("inventory_movements").insert({
+        if (!variantMap.has(variantId)) {
+          throw new Error(`Variant ${variantId} not found`);
+        }
+        const prevStock = finalStockByVariant.has(variantId)
+          ? finalStockByVariant.get(variantId)!
+          : variantMap.get(variantId)!;
+        const difference = quantity - prevStock;
+        finalStockByVariant.set(variantId, quantity);
+        movements.push({
           variant_id: variantId,
           quantity: difference,
           type: "BULK_UPDATE",
-          notes: `Bulk stock update from ${variant.stock} to ${quantity}`,
+          notes: `Bulk stock update from ${prevStock} to ${quantity}`,
         });
+      }
 
+      await Promise.all(
+        Array.from(finalStockByVariant.entries()).map(async ([variantId, stock]) => {
+          const { error: updErr } = await supabase
+            .from("ProductVariant")
+            .update({ stock })
+            .eq("id", variantId);
+          if (updErr) throw updErr;
+        }),
+      );
+
+      if (movements.length > 0) {
+        const { error: movErr } = await supabase.from("inventory_movements").insert(movements);
         if (movErr) throw movErr;
       }
 
@@ -238,16 +267,27 @@ export async function releaseExpiredReservations() {
   }
 }
 
+let inventoryTimer: ReturnType<typeof setInterval> | null = null;
+
 // Background scheduler
 export function startInventoryScheduler() {
+  if (inventoryTimer) return;
   const FIVE_MINUTES = 5 * 60 * 1000;
-  setInterval(() => {
+  inventoryTimer = setInterval(() => {
     releaseExpiredReservations().catch((err: unknown) => {
       logger.error("[Inventory] Reservation release scheduler failed", {
         message: err instanceof Error ? err.message : String(err),
       });
     });
   }, FIVE_MINUTES);
+  inventoryTimer.unref?.();
+}
+
+export function stopInventoryScheduler() {
+  if (inventoryTimer) {
+    clearInterval(inventoryTimer);
+    inventoryTimer = null;
+  }
 }
 
 export default router;

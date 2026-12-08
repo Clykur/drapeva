@@ -16,6 +16,7 @@ import {
 } from "recharts";
 import { AdminLayout } from "@/components/admin/admin-layout";
 import { AnalyticsNav } from "@/components/admin/analytics-nav";
+import { RecoveryStateCard } from "@/components/error-boundary";
 import { adminStatsApi } from "@/lib/api";
 import { formatINR } from "@/lib/types";
 import Link from "next/link";
@@ -23,10 +24,28 @@ import Link from "next/link";
 const COLORS = ["#C6A87C", "#1F2937", "#9CA3AF", "#D4BA96", "#4B5563", "#6B7280"];
 
 export default function ProductsAnalytics() {
-  const { data: stats, isLoading } = useQuery({
+  const {
+    data: stats,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["admin-products-analytics"],
     queryFn: adminStatsApi.getProductAnalytics,
   });
+
+  if (isError) {
+    return (
+      <AdminLayout title="Products & Inventory" subtitle="Merchandise performance intelligence">
+        <AnalyticsNav />
+        <RecoveryStateCard
+          title="Product Analytics Unavailable"
+          message="Unable to load product performance metrics. Please retry."
+          onRetry={() => void refetch()}
+        />
+      </AdminLayout>
+    );
+  }
 
   if (isLoading || !stats) {
     return (

@@ -33,42 +33,105 @@ export default function AdminHomepage() {
   const { data: banners = [], isLoading } = useQuery({
     queryKey: ["admin-banners"],
     queryFn: homepageApi.adminListBanners,
+    staleTime: 30 * 60 * 1000,
   });
 
   const createMut = useMutation({
     mutationFn: (d: typeof empty) => homepageApi.createBanner(d as any),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-banners"] });
+    onMutate: async (d) => {
+      await qc.cancelQueries({ queryKey: ["admin-banners"] });
+      const prev = qc.getQueryData<HomepageBanner[]>(["admin-banners"]);
+      const tempBanner: HomepageBanner = {
+        id: `temp-${Date.now()}`,
+        title: d.title || null,
+        subtitle: d.subtitle || null,
+        description: d.description || null,
+        image: d.image || null,
+        mobile_image: d.mobile_image || null,
+        cta_text: d.cta_text || null,
+        cta_link: d.cta_link || null,
+        sort_order: d.sort_order,
+        is_active: d.is_active,
+        created_at: new Date().toISOString(),
+      };
+      qc.setQueryData<HomepageBanner[]>(["admin-banners"], (old = []) => [...old, tempBanner]);
       toast.success("Banner created");
       resetForm();
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-banners"], ctx.prev);
+      toast.error(e?.message || "Failed to create banner. Changes reverted.");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["admin-banners"] });
+      qc.invalidateQueries({ queryKey: ["banners"] });
+    },
   });
 
   const updateMut = useMutation({
     mutationFn: ({ id, d }: { id: string; d: Partial<typeof empty> }) =>
       homepageApi.updateBanner(id, d as any),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-banners"] });
+    onMutate: async ({ id, d }) => {
+      await qc.cancelQueries({ queryKey: ["admin-banners"] });
+      const prev = qc.getQueryData<HomepageBanner[]>(["admin-banners"]);
+      qc.setQueryData<HomepageBanner[]>(["admin-banners"], (old = []) =>
+        old.map((b) => (b.id === id ? { ...b, ...d } : b)),
+      );
       toast.success("Banner updated");
       resetForm();
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-banners"], ctx.prev);
+      toast.error(e?.message || "Failed to update banner. Changes reverted.");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["admin-banners"] });
+      qc.invalidateQueries({ queryKey: ["banners"] });
+    },
   });
 
   const deleteMut = useMutation({
     mutationFn: homepageApi.deleteBanner,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-banners"] });
+    onMutate: async (id: string) => {
+      await qc.cancelQueries({ queryKey: ["admin-banners"] });
+      const prev = qc.getQueryData<HomepageBanner[]>(["admin-banners"]);
+      qc.setQueryData<HomepageBanner[]>(["admin-banners"], (old = []) =>
+        old.filter((b) => b.id !== id),
+      );
       toast.success("Banner deleted");
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-banners"], ctx.prev);
+      toast.error(e?.message || "Failed to delete banner. Changes reverted.");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["admin-banners"] });
+      qc.invalidateQueries({ queryKey: ["banners"] });
+    },
   });
 
   const toggleMut = useMutation({
     mutationFn: ({ id, is_active }: { id: string; is_active: boolean }) =>
       homepageApi.updateBanner(id, { is_active } as any),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-banners"] }),
+    onMutate: async ({ id, is_active }) => {
+      await qc.cancelQueries({ queryKey: ["admin-banners"] });
+      const prev = qc.getQueryData<HomepageBanner[]>(["admin-banners"]);
+      qc.setQueryData<HomepageBanner[]>(["admin-banners"], (old = []) =>
+        old.map((b) => (b.id === id ? { ...b, is_active } : b)),
+      );
+      return { prev };
+    },
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-banners"], ctx.prev);
+      toast.error(e?.message || "Failed to update banner visibility. Changes reverted.");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["admin-banners"] });
+      qc.invalidateQueries({ queryKey: ["banners"] });
+    },
   });
 
   const resetForm = () => {
@@ -277,7 +340,15 @@ export default function AdminHomepage() {
               className={`border bg-background ${!b.is_active ? "opacity-50" : "border-border"}`}
             >
               {b.image ? (
-                <img src={b.image} className="h-40 w-full object-cover" />
+                <img
+                  src={b.image}
+                  alt={b.title || "Homepage banner"}
+                  width={640}
+                  height={160}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-40 w-full object-cover"
+                />
               ) : (
                 <div className="h-40 bg-champagne/20 flex items-center justify-center">
                   <Image className="h-10 w-10 text-muted-foreground/30" />

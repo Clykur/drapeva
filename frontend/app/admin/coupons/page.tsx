@@ -44,32 +44,68 @@ export default function AdminCoupons() {
   }, []);
   const createMut = useMutation({
     mutationFn: (d: typeof empty) => couponsApi.create(d as any),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-coupons"] });
+    onMutate: async (d) => {
+      await qc.cancelQueries({ queryKey: ["admin-coupons"] });
+      const prev = qc.getQueryData<Coupon[]>(["admin-coupons"]);
+      const tempCoupon: Coupon = {
+        id: `temp-${Date.now()}`,
+        code: d.code.toUpperCase(),
+        discount_type: d.discount_type,
+        discount_value: d.discount_value,
+        min_order_value: d.min_order_value,
+        max_discount_value: d.max_discount_value,
+        usage_limit: d.usage_limit,
+        usage_count: 0,
+        expires_at: d.expires_at,
+        is_active: d.is_active,
+        created_at: new Date().toISOString(),
+      };
+      qc.setQueryData<Coupon[]>(["admin-coupons"], (old = []) => [tempCoupon, ...old]);
       toast.success("Coupon created");
       resetForm();
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-coupons"], ctx.prev);
+      toast.error(e?.message || "Failed to create coupon. Changes reverted.");
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["admin-coupons"] }),
   });
 
   const updateMut = useMutation({
     mutationFn: ({ id, d }: { id: string; d: Partial<typeof empty> }) =>
       couponsApi.update(id, d as any),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-coupons"] });
+    onMutate: async ({ id, d }) => {
+      await qc.cancelQueries({ queryKey: ["admin-coupons"] });
+      const prev = qc.getQueryData<Coupon[]>(["admin-coupons"]);
+      qc.setQueryData<Coupon[]>(["admin-coupons"], (old = []) =>
+        old.map((c) => (c.id === id ? { ...c, ...d } : c)),
+      );
       toast.success("Coupon updated");
       resetForm();
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-coupons"], ctx.prev);
+      toast.error(e?.message || "Failed to update coupon. Changes reverted.");
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["admin-coupons"] }),
   });
 
   const deleteMut = useMutation({
     mutationFn: couponsApi.delete,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-coupons"] });
+    onMutate: async (id: string) => {
+      await qc.cancelQueries({ queryKey: ["admin-coupons"] });
+      const prev = qc.getQueryData<Coupon[]>(["admin-coupons"]);
+      qc.setQueryData<Coupon[]>(["admin-coupons"], (old = []) => old.filter((c) => c.id !== id));
       toast.success("Coupon deleted");
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-coupons"], ctx.prev);
+      toast.error(e?.message || "Failed to delete coupon. Changes reverted.");
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["admin-coupons"] }),
   });
 
   const resetForm = () => {

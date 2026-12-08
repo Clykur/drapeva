@@ -37,36 +37,86 @@ export default function AdminCollections() {
   const { data: collections = [], isLoading } = useQuery({
     queryKey: ["admin-collections"],
     queryFn: collectionsApi.adminList,
+    staleTime: 30 * 60 * 1000,
   });
 
   const createMut = useMutation({
     mutationFn: (d: typeof empty) => collectionsApi.create(d),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-collections"] });
+    onMutate: async (d) => {
+      await qc.cancelQueries({ queryKey: ["admin-collections"] });
+      const prev = qc.getQueryData<Collection[]>(["admin-collections"]);
+      const tempCol: Collection = {
+        id: `temp-${Date.now()}`,
+        name: d.name,
+        slug: d.slug,
+        tagline: d.tagline || null,
+        description: d.description || null,
+        image: d.image || null,
+        is_featured: d.is_featured,
+        sort_order: d.sort_order,
+        is_active: true,
+        created_at: new Date().toISOString(),
+      };
+      qc.setQueryData<Collection[]>(["admin-collections"], (old = []) => [...old, tempCol]);
       toast.success("Collection created");
       resetForm();
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-collections"], ctx.prev);
+      toast.error(e?.message || "Failed to create collection. Changes reverted.");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["admin-collections"] });
+      qc.invalidateQueries({ queryKey: ["collections"] });
+      qc.invalidateQueries({ queryKey: ["orders-empty-collections"] });
+    },
   });
 
   const updateMut = useMutation({
     mutationFn: ({ id, d }: { id: string; d: Partial<typeof empty> }) =>
       collectionsApi.update(id, d),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-collections"] });
+    onMutate: async ({ id, d }) => {
+      await qc.cancelQueries({ queryKey: ["admin-collections"] });
+      const prev = qc.getQueryData<Collection[]>(["admin-collections"]);
+      qc.setQueryData<Collection[]>(["admin-collections"], (old = []) =>
+        old.map((c) => (c.id === id ? { ...c, ...d } : c)),
+      );
       toast.success("Collection updated");
       resetForm();
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-collections"], ctx.prev);
+      toast.error(e?.message || "Failed to update collection. Changes reverted.");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["admin-collections"] });
+      qc.invalidateQueries({ queryKey: ["collections"] });
+      qc.invalidateQueries({ queryKey: ["orders-empty-collections"] });
+    },
   });
 
   const deleteMut = useMutation({
     mutationFn: collectionsApi.delete,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-collections"] });
+    onMutate: async (id: string) => {
+      await qc.cancelQueries({ queryKey: ["admin-collections"] });
+      const prev = qc.getQueryData<Collection[]>(["admin-collections"]);
+      qc.setQueryData<Collection[]>(["admin-collections"], (old = []) =>
+        old.filter((c) => c.id !== id),
+      );
       toast.success("Collection deleted");
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-collections"], ctx.prev);
+      toast.error(e?.message || "Failed to delete collection. Changes reverted.");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["admin-collections"] });
+      qc.invalidateQueries({ queryKey: ["collections"] });
+      qc.invalidateQueries({ queryKey: ["orders-empty-collections"] });
+    },
   });
 
   const resetForm = () => {
@@ -268,7 +318,15 @@ export default function AdminCollections() {
             >
               <div className="aspect-video relative overflow-hidden">
                 {c.image ? (
-                  <img src={c.image} className="h-full w-full object-cover" />
+                  <img
+                    src={c.image}
+                    alt={c.name}
+                    width={640}
+                    height={360}
+                    loading="lazy"
+                    decoding="async"
+                    className="h-full w-full object-cover"
+                  />
                 ) : (
                   <div className="h-full bg-champagne/20 flex items-center justify-center">
                     <Layers className="h-10 w-10 text-muted-foreground/30" />

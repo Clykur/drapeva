@@ -10,6 +10,7 @@ import { useCheckoutStore } from "@/lib/checkout-store";
 import { useAddressesStore } from "@/lib/addresses-store";
 import { ordersApi, couponsApi, settingsApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-store";
+import { RecoveryStateCard } from "@/components/error-boundary";
 import { formatINR } from "@/lib/types";
 import type { ShippingAddress, OrderItem, CustomerAddress } from "@/lib/types";
 import {
@@ -77,11 +78,18 @@ export const dynamic = "force-dynamic";
 function CheckoutContent() {
   const router = useRouter();
   const { cart, clearCart } = useShop();
-  const { user, isAuthenticated } = useAuth();
+  const {
+    user,
+    loading: authLoading,
+    status: authStatus,
+    error: authError,
+    retrySession,
+  } = useAuth();
 
   const { data: settings = [] } = useQuery({
     queryKey: ["site-settings"],
     queryFn: settingsApi.getSettings,
+    staleTime: 30 * 60 * 1000,
   });
 
   const getSettingVal = (key: string, fallback: any) => {
@@ -92,15 +100,15 @@ function CheckoutContent() {
   const configuredShippingCost = Number(getSettingVal("shipping_cost", 299));
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      router.push(
+    if (!authLoading && authStatus === "unauthenticated" && !user) {
+      router.replace(
         "/login?redirect=" +
           encodeURIComponent("/checkout") +
           "&message=" +
           encodeURIComponent("Please sign in to continue shopping."),
       );
     }
-  }, [isAuthenticated, router]);
+  }, [authLoading, authStatus, user, router]);
 
   // Persisted checkout state from Zustand
   const {
@@ -639,12 +647,30 @@ function CheckoutContent() {
     toast.error("Payment simulation cancelled.");
   };
 
-  if (!user) {
+  if (authLoading || authStatus === "initializing") {
     return (
-      <div className="flex min-h-[50vh] items-center justify-center">
+      <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-gold border-t-transparent" />
+        <p className="text-xs uppercase tracking-widest text-muted-foreground">
+          Preparing secure checkout...
+        </p>
       </div>
     );
+  }
+
+  if (authStatus === "error") {
+    return (
+      <RecoveryStateCard
+        title="Checkout Session Unavailable"
+        message={authError || "Unable to verify your session. Please retry to continue checkout."}
+        onRetry={() => void retrySession()}
+        showLogin
+      />
+    );
+  }
+
+  if (!user) {
+    return null;
   }
 
   const handleAddressSubmit = async (e: React.FormEvent) => {
@@ -1351,6 +1377,10 @@ function CheckoutContent() {
                   <img
                     src={item.product.image}
                     alt={item.product.name}
+                    width={40}
+                    height={56}
+                    loading="lazy"
+                    decoding="async"
                     className="h-14 w-10 object-cover border border-border shrink-0"
                   />
                   <div className="flex-1 min-w-0">

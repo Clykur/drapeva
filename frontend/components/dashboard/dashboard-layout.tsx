@@ -6,6 +6,7 @@ import { useEffect, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth-store";
 import { toast } from "sonner";
 import { ChevronRight } from "lucide-react";
+import { RecoveryStateCard } from "@/components/error-boundary";
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -15,29 +16,43 @@ interface DashboardLayoutProps {
 }
 
 export function DashboardLayout({ children, title, subtitle, headerAction }: DashboardLayoutProps) {
-  const { user, loading } = useAuth();
+  const { user, loading, status, error, retrySession, isLoggingOut } = useAuth();
 
   const router = useRouter();
   const pathname = usePathname();
 
   useEffect(() => {
-    // Only redirect once loading is complete AND we've confirmed no user
-    // AND we are not in the middle of an intentional logout.
-    if (!loading && !user && !useAuth.getState().isLoggingOut) {
+    // Only redirect when we POSITIVELY know the user is unauthenticated (never during loading or transient error)
+    if (!loading && status === "unauthenticated" && !user && !isLoggingOut) {
       toast.error("Please sign in to access your account");
-      router.push(
+      router.replace(
         `/login?redirect=${encodeURIComponent(pathname)}&message=${encodeURIComponent("Please sign in to access your account")}`,
       );
     }
-  }, [loading, user, pathname, router]);
+  }, [loading, status, user, isLoggingOut, pathname, router]);
 
-  // Show spinner while auth is loading OR while we still have a persisted user
-  // being confirmed by the auth listener
-  if (loading) {
+  if (loading || status === "initializing") {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center">
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-gold border-t-transparent" />
+        <p className="text-xs uppercase tracking-widest text-muted-foreground">
+          Restoring your session...
+        </p>
       </div>
+    );
+  }
+
+  if (status === "error") {
+    return (
+      <RecoveryStateCard
+        title="Unable to Verify Session"
+        message={
+          error ||
+          "We could not connect to verify your account session. Please retry or sign in again."
+        }
+        onRetry={() => void retrySession()}
+        showLogin
+      />
     );
   }
 

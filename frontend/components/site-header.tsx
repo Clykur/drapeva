@@ -88,9 +88,17 @@ export function SiteHeader() {
   const cart = useShop((s) => s.cart);
   const wishlist = useShop((s) => s.wishlist);
   const openCart = useShop((s) => s.openCart);
-  const count = cartCount(cart);
+  const [mounted, setMounted] = useState(false);
 
-  const { user, logout: authLogout } = useAuth();
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const count = mounted ? cartCount(cart) : 0;
+  const wishlistCount = mounted ? wishlist.length : 0;
+
+  const { user: rawUser, logout: authLogout } = useAuth();
+  const user = mounted ? rawUser : null;
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -138,7 +146,8 @@ export function SiteHeader() {
     queryKey: ["unread-notifications-count", user?.id],
     queryFn: () => (user ? notificationsApi.unreadCount(user.id) : Promise.resolve(0)),
     enabled: !!user,
-    refetchInterval: 4000,
+    staleTime: 30_000,
+    refetchInterval: false,
   });
 
   // Real-time notifications and order status updates subscription
@@ -328,9 +337,9 @@ export function SiteHeader() {
                     aria-label="Wishlist"
                   >
                     <Heart className="h-5 w-5" strokeWidth={1.2} />
-                    {wishlist.length > 0 && (
+                    {wishlistCount > 0 && (
                       <span className="absolute right-0 top-1 grid h-3.5 w-3.5 place-items-center rounded-full bg-foreground text-[8px] font-bold text-background">
-                        {wishlist.length}
+                        {wishlistCount}
                       </span>
                     )}
                   </Link>
@@ -445,9 +454,9 @@ export function SiteHeader() {
                   aria-label="Wishlist"
                 >
                   <Heart className="h-5 w-5" strokeWidth={1.2} />
-                  {wishlist.length > 0 && (
+                  {wishlistCount > 0 && (
                     <span className="absolute right-0 top-1 grid h-3.5 w-3.5 place-items-center rounded-full bg-foreground text-[8px] font-bold text-background">
-                      {wishlist.length}
+                      {wishlistCount}
                     </span>
                   )}
                 </Link>
@@ -595,6 +604,10 @@ export function SiteHeader() {
                               <img
                                 src={p.image}
                                 alt={p.name}
+                                width={56}
+                                height={75}
+                                loading="lazy"
+                                decoding="async"
                                 className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                               />
                             </div>
@@ -646,6 +659,10 @@ export function SiteHeader() {
                 <img
                   src="/media/logo.png"
                   alt="Drapeva Logo"
+                  width={80}
+                  height={80}
+                  loading="lazy"
+                  decoding="async"
                   className="h-20 w-20 rounded-full object-cover border border-foreground/10"
                 />
                 <span className="text-2xl font-limelight tracking-[0.2em] uppercase">Drapeva</span>

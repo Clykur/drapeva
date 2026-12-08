@@ -19,6 +19,7 @@ type ShopState = {
   setQuickView: (p: Product | null) => void;
   clearCart: () => void;
   clearWishlist: () => void;
+  clearLocalState: () => void;
   syncWithDatabase: () => Promise<void>;
 };
 
@@ -35,6 +36,7 @@ export const useShop = create<ShopState>()(
       quickView: null,
       addToCart: (product, size = "Free Size", qty = 1) =>
         set((s) => {
+          const prevCart = s.cart;
           const existing = s.cart.find((c) => c.product.id === product.id && c.size === size);
           const currentQty = existing ? existing.qty : 0;
           const maxStock = product.stock_quantity;
@@ -53,13 +55,18 @@ export const useShop = create<ShopState>()(
             ? s.cart.map((c) => (c === existing ? { ...c, qty: c.qty + qty } : c))
             : [...s.cart, { product, size, qty }];
 
-          // Sync with database if logged in
           import("./auth-store").then(({ useAuth }) => {
             const user = useAuth.getState().user;
             if (user) {
               const item = cart.find((c) => c.product.id === product.id && c.size === size);
               if (item) {
-                cartApi.upsert(user.id, product.id, item.qty, size).catch(console.error);
+                cartApi.upsert(user.id, product.id, item.qty, size).catch((err) => {
+                  console.error(err);
+                  set({ cart: prevCart });
+                  import("sonner").then(({ toast }) => {
+                    toast.error("Could not save item to your bag. Changes reverted.");
+                  });
+                });
               }
             }
           });
@@ -68,22 +75,25 @@ export const useShop = create<ShopState>()(
         }),
       removeFromCart: (id, size) =>
         set((s) => {
+          const prevCart = s.cart;
           const cart = s.cart.filter(
             (c) => !(c.product.id === id && (size === undefined || c.size === size)),
           );
 
-          // Sync with database if logged in
           import("./auth-store").then(({ useAuth }) => {
             const user = useAuth.getState().user;
             if (user) {
-              if (size !== undefined) {
-                cartApi.remove(user.id, id, size).catch(console.error);
-              } else {
-                const removedItems = s.cart.filter((c) => c.product.id === id);
-                Promise.all(
-                  removedItems.map((item) => cartApi.remove(user.id, id, item.size)),
-                ).catch(console.error);
-              }
+              const req =
+                size !== undefined
+                  ? cartApi.remove(user.id, id, size)
+                  : cartApi.removeAllSizes(user.id, id);
+              req.catch((err) => {
+                console.error(err);
+                set({ cart: prevCart });
+                import("sonner").then(({ toast }) => {
+                  toast.error("Could not remove item from your bag. Changes reverted.");
+                });
+              });
             }
           });
 
@@ -91,6 +101,7 @@ export const useShop = create<ShopState>()(
         }),
       updateQty: (id, size, qty) =>
         set((s) => {
+          const prevCart = s.cart;
           const item = s.cart.find((c) => c.product.id === id && c.size === size);
           if (item && qty > item.product.stock_quantity) {
             import("sonner").then(({ toast }) => {
@@ -102,15 +113,20 @@ export const useShop = create<ShopState>()(
             .map((c) => (c.product.id === id && c.size === size ? { ...c, qty } : c))
             .filter((c) => c.qty > 0);
 
-          // Sync with database if logged in
           import("./auth-store").then(({ useAuth }) => {
             const user = useAuth.getState().user;
             if (user) {
-              if (qty > 0) {
-                cartApi.upsert(user.id, id, qty, size).catch(console.error);
-              } else {
-                cartApi.remove(user.id, id, size).catch(console.error);
-              }
+              const req =
+                qty > 0
+                  ? cartApi.upsert(user.id, id, qty, size)
+                  : cartApi.remove(user.id, id, size);
+              req.catch((err) => {
+                console.error(err);
+                set({ cart: prevCart });
+                import("sonner").then(({ toast }) => {
+                  toast.error("Could not update bag quantity. Changes reverted.");
+                });
+              });
             }
           });
 
@@ -126,15 +142,28 @@ export const useShop = create<ShopState>()(
             ? s.wishlistItems.filter((w) => w.id !== product.id)
             : [...s.wishlistItems.filter((w) => w.id !== product.id), product];
 
-          // Sync with database if logged in
           import("./auth-store").then(({ useAuth }) => {
             const user = useAuth.getState().user;
             if (user) {
-              if (isWishlisted) {
-                wishlistApi.remove(user.id, product.id).catch(console.error);
-              } else {
-                wishlistApi.add(user.id, product.id).catch(console.error);
-              }
+              const req = isWishlisted
+                ? wishlistApi.remove(user.id, product.id)
+                : wishlistApi.add(user.id, product.id);
+              req.catch((err) => {
+                console.error(err);
+                set((curr) => ({
+                  wishlist: isWishlisted
+                    ? Array.from(new Set([...curr.wishlist, product.id]))
+                    : curr.wishlist.filter((w) => w !== product.id),
+                  wishlistItems: isWishlisted
+                    ? curr.wishlistItems.some((w) => w.id === product.id)
+                      ? curr.wishlistItems
+                      : [...curr.wishlistItems, product]
+                    : curr.wishlistItems.filter((w) => w.id !== product.id),
+                }));
+                import("sonner").then(({ toast }) => {
+                  toast.error("Failed to update wishlist. Changes reverted.");
+                });
+              });
             }
           });
 
@@ -145,7 +174,6 @@ export const useShop = create<ShopState>()(
       setQuickView: (p) => set({ quickView: p }),
       clearCart: () => {
         set({ cart: [] });
-        // Also clear the database cart for the logged-in user
         import("./auth-store").then(({ useAuth }) => {
           const user = useAuth.getState().user;
           if (user) {
@@ -154,8 +182,10 @@ export const useShop = create<ShopState>()(
         });
       },
       clearWishlist: () => set({ wishlist: [], wishlistItems: [] }),
+      // Used on logout/session expiry: clears local UI state without deleting persisted DB cart
+      clearLocalState: () =>
+        set({ cart: [], wishlist: [], wishlistItems: [], cartOpen: false, quickView: null }),
       syncWithDatabase: async () => {
-        // Prevent concurrent sync calls (e.g. triggered by multiple auth events)
         if (_isSyncing) return;
         _isSyncing = true;
 
@@ -164,51 +194,62 @@ export const useShop = create<ShopState>()(
           const user = useAuth.getState().user;
           if (!user) return;
 
-          // ---- 1. Sync Cart ----
+          // ---- 1. Sync Cart (batched) ----
           const dbCartItems = (await cartApi.get(user.id)) as any[];
           const localCart = get().cart;
 
-          // Upsert local items into DB (cartApi.upsert handles conflicts gracefully)
-          for (const localItem of localCart) {
-            const dbItem = dbCartItems.find(
-              (item) => item.product_id === localItem.product.id && item.size === localItem.size,
-            );
-            const newQty = dbItem ? Math.max(dbItem.quantity, localItem.qty) : localItem.qty;
-            await cartApi.upsert(user.id, localItem.product.id, newQty, localItem.size);
+          if (localCart.length > 0) {
+            const dbCartMap = new Map<string, any>();
+            for (const item of dbCartItems) {
+              dbCartMap.set(`${item.product_id}:${item.size}`, item);
+            }
+            const upserts = localCart.map((localItem) => {
+              const dbItem = dbCartMap.get(`${localItem.product.id}:${localItem.size}`);
+              return {
+                productId: localItem.product.id,
+                quantity: dbItem ? Math.max(dbItem.quantity, localItem.qty) : localItem.qty,
+                size: localItem.size,
+              };
+            });
+            await cartApi.upsertMany(user.id, upserts);
           }
 
-          // Fetch final merged cart from DB
-          const finalDbCartItems = (await cartApi.get(user.id)) as any[];
-          const mergedCart = finalDbCartItems.map((item) => ({
-            product: normalizeProduct({
-              ...item.product,
-              images: item.product?.images || [],
-            } as any),
-            size: item.size,
-            qty: item.quantity,
-          }));
+          const finalDbCartItems =
+            localCart.length > 0 ? ((await cartApi.get(user.id)) as any[]) : dbCartItems;
+          const mergedCart = finalDbCartItems
+            .filter((item) => item.product)
+            .map((item) => ({
+              product: normalizeProduct({
+                ...item.product,
+                images: item.product?.images || [],
+              } as any),
+              size: item.size,
+              qty: item.quantity,
+            }));
 
-          // ---- 2. Sync Wishlist ----
+          // ---- 2. Sync Wishlist (batched) ----
           const dbWishlistItems = (await wishlistApi.get(user.id)) as any[];
           const dbWishlistIds = new Set(dbWishlistItems.map((item: any) => item.product_id));
           const localWishlist = get().wishlist;
+          const missingWishlistIds = localWishlist.filter((localId) => !dbWishlistIds.has(localId));
 
-          // Only add items not already in DB to avoid duplicate key errors
-          for (const localId of localWishlist) {
-            if (!dbWishlistIds.has(localId)) {
-              await wishlistApi.add(user.id, localId);
-            }
+          if (missingWishlistIds.length > 0) {
+            await wishlistApi.addMany(user.id, missingWishlistIds);
           }
 
-          // Fetch final wishlist from DB
-          const finalDbWishlistItems = (await wishlistApi.get(user.id)) as any[];
+          const finalDbWishlistItems =
+            missingWishlistIds.length > 0
+              ? ((await wishlistApi.get(user.id)) as any[])
+              : dbWishlistItems;
           const mergedWishlist = finalDbWishlistItems.map((item) => item.product_id);
-          const mergedWishlistItems = finalDbWishlistItems.map((item) =>
-            normalizeProduct({
-              ...item.product,
-              images: item.product?.images || [],
-            } as any),
-          );
+          const mergedWishlistItems = finalDbWishlistItems
+            .filter((item) => item.product)
+            .map((item) =>
+              normalizeProduct({
+                ...item.product,
+                images: item.product?.images || [],
+              } as any),
+            );
 
           set({ cart: mergedCart, wishlist: mergedWishlist, wishlistItems: mergedWishlistItems });
         } catch (err) {
@@ -218,7 +259,14 @@ export const useShop = create<ShopState>()(
         }
       },
     }),
-    { name: "drapeva-shop" },
+    {
+      name: "drapeva-shop",
+      partialize: (state) => ({
+        cart: state.cart,
+        wishlist: state.wishlist,
+        wishlistItems: state.wishlistItems,
+      }),
+    },
   ),
 );
 

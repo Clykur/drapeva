@@ -44,8 +44,11 @@ export function FounderStory() {
               <img
                 src="/images/saree_founder.png"
                 alt="Founder of Drapeva"
-                className="w-full h-full object-cover"
+                width={600}
+                height={750}
                 loading="lazy"
+                decoding="async"
+                className="w-full h-full object-cover"
               />
             </div>
           </div>

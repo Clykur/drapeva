@@ -116,6 +116,7 @@ function ShopContent() {
   const { data: collections = [] } = useQuery({
     queryKey: ["collections"],
     queryFn: () => collectionsApi.list(),
+    staleTime: 30 * 60 * 1000,
   });
 
   // Fetch all products matching high-level URL filters from Supabase
@@ -241,10 +242,13 @@ function ShopContent() {
 
   return (
     <div>
-      <div className="relative border-b border-border bg-ink text-background py-16 md:py-24 text-center overflow-hidden">
+      <div className="relative border-b border-border bg-ink text-background py-16 md:py-24 min-h-[200px] md:min-h-[260px] text-center overflow-hidden">
         <img
           src="/images/about-carousel/media__1781995917159.png"
           alt="Drapeva Collections"
+          width={1600}
+          height={400}
+          decoding="async"
           className="absolute inset-0 h-full w-full object-cover opacity-45"
         />
         <div className="absolute inset-0 bg-background/20" />

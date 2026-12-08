@@ -5,26 +5,48 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { User, LogOut, Package, MapPin, Settings, History } from "lucide-react";
 import { useAuth } from "@/lib/auth-store";
+import { RecoveryStateCard } from "@/components/error-boundary";
 import { formatINR } from "@/lib/products";
 
 export default function RecentlyViewed() {
-  const { user, logout, isAuthenticated } = useAuth();
+  const { user, loading, status, error, retrySession, logout } = useAuth();
   const router = useRouter();
   const [items, setItems] = useState<any[]>([]);
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      router.push("/login");
+    if (!loading && status === "unauthenticated" && !user) {
+      router.replace("/login?redirect=%2Faccount%2Frecently-viewed");
       return;
     }
-    const history = JSON.parse(localStorage.getItem("drapeva-recent-viewed") || "[]");
-    setItems(history);
-  }, [isAuthenticated, router]);
+    if (user) {
+      const history = JSON.parse(localStorage.getItem("drapeva-recent-viewed") || "[]");
+      setItems(history);
+    }
+  }, [loading, status, user, router]);
 
   const clearHistory = () => {
     localStorage.removeItem("drapeva-recent-viewed");
     setItems([]);
   };
+
+  if (loading || status === "initializing") {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-gold border-t-transparent" />
+      </div>
+    );
+  }
+
+  if (status === "error") {
+    return (
+      <RecoveryStateCard
+        title="Unable to Load Recently Viewed"
+        message={error || "Please retry restoring your session."}
+        onRetry={() => void retrySession()}
+        showLogin
+      />
+    );
+  }
 
   if (!user) return null;
 
@@ -113,7 +135,10 @@ export default function RecentlyViewed() {
                       <img
                         src={p.image}
                         alt={p.name}
+                        width={600}
+                        height={800}
                         loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover transition-transform duration-[1400ms] ease-out group-hover:scale-105"
                       />
                     </div>

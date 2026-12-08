@@ -45,6 +45,10 @@ export default function CelebrityLooks() {
                 <img
                   src={celeb.image}
                   alt={celeb.name}
+                  width={800}
+                  height={600}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full aspect-[4/3] object-cover border border-border"
                 />
                 <div className="pt-4">

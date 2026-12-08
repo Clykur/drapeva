@@ -104,6 +104,10 @@ export default function CompareProducts() {
                           <img
                             src={p.image}
                             alt={p.name}
+                            width={120}
+                            height={160}
+                            loading="lazy"
+                            decoding="async"
                             className="h-40 w-30 object-cover border border-border"
                           />
                           <div>

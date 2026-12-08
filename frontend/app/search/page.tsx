@@ -39,6 +39,7 @@ function SearchContent() {
   const { data: categories = [], isLoading: catLoading } = useQuery({
     queryKey: ["search-categories"],
     queryFn: () => categoriesApi.list(),
+    staleTime: 30 * 60 * 1000,
   });
 
   const { data: trending = [], isLoading: trendLoading } = useQuery({

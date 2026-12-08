@@ -83,6 +83,10 @@ export function CartDrawer() {
                   <img
                     src={item.product.image}
                     alt={item.product.name}
+                    width={80}
+                    height={112}
+                    loading="lazy"
+                    decoding="async"
                     className="h-28 w-20 shrink-0 object-cover"
                   />
                   <div className="flex flex-1 flex-col">

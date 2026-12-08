@@ -16,6 +16,7 @@ export const dynamic = "force-dynamic";
 function ResetPasswordContent() {
   const searchParams = useSearchParams();
   const token = searchParams.get("token") || "";
+  const code = searchParams.get("code") || "";
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [loading, setLoading] = useState(false);
@@ -29,7 +30,11 @@ function ResetPasswordContent() {
     setLoading(true);
 
     try {
-      await api.auth.resetPassword({ token, password });
+      await api.auth.resetPassword({
+        token: token || undefined,
+        code: code || undefined,
+        password,
+      });
       toast.success("Password reset successfully");
       router.push("/login");
     } catch (err: any) {
@@ -48,7 +53,7 @@ function ResetPasswordContent() {
           <span className="gold-divider mt-4 block mx-auto" />
         </div>
 
-        {!token ? (
+        {!token && !code ? (
           <div className="mt-8 text-center space-y-4">
             <p className="text-sm text-destructive">
               Reset token is invalid or has expired. Please request a new link.

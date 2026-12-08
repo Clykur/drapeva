@@ -15,14 +15,33 @@ import {
 } from "recharts";
 import { AdminLayout } from "@/components/admin/admin-layout";
 import { AnalyticsNav } from "@/components/admin/analytics-nav";
+import { RecoveryStateCard } from "@/components/error-boundary";
 import { adminStatsApi } from "@/lib/api";
 import { formatINR } from "@/lib/types";
 
 export default function SalesAnalytics() {
-  const { data: stats, isLoading } = useQuery({
+  const {
+    data: stats,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["admin-sales-analytics"],
     queryFn: adminStatsApi.getSalesAnalytics,
   });
+
+  if (isError) {
+    return (
+      <AdminLayout title="Sales Analytics" subtitle="Detailed sales and revenue metrics">
+        <AnalyticsNav />
+        <RecoveryStateCard
+          title="Sales Analytics Unavailable"
+          message="Unable to load sales metrics. Please retry."
+          onRetry={() => void refetch()}
+        />
+      </AdminLayout>
+    );
+  }
 
   if (isLoading || !stats) {
     return (

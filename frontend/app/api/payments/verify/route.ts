@@ -1,19 +1,35 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { NextResponse, type NextRequest } from "next/server";
+import { createRouteHandlerClient } from "@/lib/supabase/server";
+import { getSupabaseAdmin } from "@/lib/supabase";
 import { PaymentService } from "@/lib/services/payment";
 import { EmailService } from "@/lib/services/email";
+import { verifyCsrfAndOrigin } from "@/lib/auth/cookies";
+import { PRIVATE_NO_STORE_HEADERS } from "@/lib/auth/server-session";
+import { createRequestId, logger } from "@/lib/logger";
 
-// Razorpay SDK uses Node.js crypto \u2014 must run on Node.js runtime.
+// Razorpay SDK uses Node.js crypto — must run on Node.js runtime.
 export const runtime = "nodejs";
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
+  const requestId = request.headers.get("x-request-id") || createRequestId();
+
+  const csrfError = verifyCsrfAndOrigin(request);
+  if (csrfError) {
+    return NextResponse.json(
+      { error: csrfError },
+      { status: 403, headers: PRIVATE_NO_STORE_HEADERS },
+    );
+  }
+
   try {
     const { orderId, razorpayPaymentId, razorpayOrderId, signature } = await request.json();
     if (!orderId || !razorpayPaymentId || !razorpayOrderId || !signature) {
-      return NextResponse.json({ error: "Missing required verification details" }, { status: 400 });
+      return NextResponse.json(
+        { error: "Missing required verification details" },
+        { status: 400, headers: PRIVATE_NO_STORE_HEADERS },
+      );
     }
 
-    // Verify signature
     const success = PaymentService.verifyRazorpaySignature(
       razorpayOrderId,
       razorpayPaymentId,
@@ -23,24 +39,54 @@ export async function POST(request: Request) {
     if (!success) {
       return NextResponse.json(
         { error: "Payment verification failed: signature mismatch" },
-        { status: 400 },
+        { status: 400, headers: PRIVATE_NO_STORE_HEADERS },
       );
     }
 
-    // Initialize Supabase Server client
-    const supabase = await createClient();
+    const { supabase, applyCookies } = createRouteHandlerClient(request);
 
-    // Check if user is authenticated
-    const {
+    let {
       data: { user },
       error: authError,
     } = await supabase.auth.getUser();
-    if (authError || !user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    if ((authError || !user) && request.headers.get("authorization")?.startsWith("Bearer ")) {
+      const token = request.headers.get("authorization")!.slice(7);
+      const admin = getSupabaseAdmin();
+      const tokenRes = await admin.auth.getUser(token);
+      user = tokenRes.data?.user ?? null;
+      authError = tokenRes.error;
     }
 
-    // Update order status in Supabase
-    const { data: order, error: updateError } = await supabase
+    if (authError || !user) {
+      return NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401, headers: PRIVATE_NO_STORE_HEADERS },
+      );
+    }
+
+    const adminSupabase = getSupabaseAdmin();
+    const { data: existingOrder, error: fetchError } = await adminSupabase
+      .from("orders")
+      .select("*")
+      .eq("id", orderId)
+      .single();
+
+    if (fetchError || !existingOrder) {
+      return NextResponse.json(
+        { error: "Order not found" },
+        { status: 404, headers: PRIVATE_NO_STORE_HEADERS },
+      );
+    }
+
+    if (existingOrder.user_id !== user.id && existingOrder.user_id !== null) {
+      return NextResponse.json(
+        { error: "Unauthorized order access" },
+        { status: 403, headers: PRIVATE_NO_STORE_HEADERS },
+      );
+    }
+
+    const { data: order, error: updateError } = await adminSupabase
       .from("orders")
       .update({
         payment_status: "paid",
@@ -55,11 +101,10 @@ export async function POST(request: Request) {
     if (updateError || !order) {
       return NextResponse.json(
         { error: "Failed to update paid order status in Supabase" },
-        { status: 500 },
+        { status: 500, headers: PRIVATE_NO_STORE_HEADERS },
       );
     }
 
-    // Send notifications
     try {
       await EmailService.sendOrderConfirmation(
         order.customer_email,
@@ -68,11 +113,28 @@ export async function POST(request: Request) {
         order.total,
       );
     } catch (notifyErr) {
-      console.error("Failed to send payment verification notifications:", notifyErr);
+      logger.warn("Failed to send payment verification notifications", {
+        requestId,
+        orderId,
+        error: notifyErr,
+      });
     }
 
-    return NextResponse.json({ success: true, message: "Payment verified and order updated" });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message || "Internal Server Error" }, { status: 500 });
+    const res = NextResponse.json(
+      { success: true, message: "Payment verified and order updated" },
+      { headers: PRIVATE_NO_STORE_HEADERS },
+    );
+    applyCookies(res);
+    return res;
+  } catch (err) {
+    logger.error("Razorpay verify error", {
+      requestId,
+      category: "RUNTIME_ERROR",
+      error: err,
+    });
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Internal Server Error" },
+      { status: 500, headers: PRIVATE_NO_STORE_HEADERS },
+    );
   }
 }

@@ -29,6 +29,9 @@ export function ProductZoom({ src, alt }: ProductZoomProps) {
       <img
         src={src}
         alt={alt}
+        width={600}
+        height={800}
+        decoding="async"
         className={`h-full w-full object-cover transition-transform duration-200 ${zoom ? "scale-150" : "scale-100"}`}
         style={zoom ? { transformOrigin: `${position.x}% ${position.y}%` } : undefined}
       />

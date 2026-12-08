@@ -57,12 +57,31 @@ export default function AdminOrders() {
   const updateStatusMut = useMutation({
     mutationFn: ({ id, status, tracking }: { id: string; status: string; tracking?: string }) =>
       ordersApi.updateStatus(id, status as OrderStatus, tracking),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-orders"] });
+    onMutate: async ({ id, status, tracking }) => {
+      await qc.cancelQueries({ queryKey: ["admin-orders"] });
+      const prev = qc.getQueryData<DbOrder[]>(["admin-orders"]);
+      const prevSelected = selected;
+      qc.setQueryData<DbOrder[]>(["admin-orders"], (old = []) =>
+        old.map((o) =>
+          o.id === id
+            ? {
+                ...o,
+                status: status as OrderStatus,
+                ...(tracking !== undefined ? { tracking_number: tracking } : {}),
+              }
+            : o,
+        ),
+      );
       toast.success("Order status updated");
       setSelected(null);
+      return { prev, prevSelected };
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-orders"], ctx.prev);
+      if (ctx?.prevSelected) setSelected(ctx.prevSelected);
+      toast.error(e?.message || "Failed to update order status. Changes reverted.");
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["admin-orders"] }),
   });
 
   const filtered = orders.filter((o: DbOrder) => {
@@ -303,6 +322,11 @@ export default function AdminOrders() {
                     {item.product_image && (
                       <img
                         src={item.product_image}
+                        alt={item.product_name}
+                        width={36}
+                        height={48}
+                        loading="lazy"
+                        decoding="async"
                         className="h-12 w-9 object-cover border border-border"
                       />
                     )}

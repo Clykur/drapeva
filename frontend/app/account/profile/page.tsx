@@ -6,11 +6,10 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-store";
 import { authApi } from "@/lib/api";
 import { DashboardLayout } from "@/components/dashboard/dashboard-layout";
-import { supabase } from "@/lib/supabase";
 import Link from "next/link";
 
 export default function ProfileSettings() {
-  const { user, setAuth } = useAuth();
+  const { user, setUser } = useAuth();
 
   const [name, setName] = useState(user?.name || "");
   const [phone, setPhone] = useState(user?.phone || "");
@@ -38,42 +37,35 @@ export default function ProfileSettings() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) return;
 
-    setLoading(true);
+    const prevUser = user;
+    const prevName = user.name || "";
+    const prevPhone = user.phone || "";
+    const nextName = name;
+    const nextPhone = phone || null;
 
-    try {
-      await authApi.updateProfile({
-        name,
-        phone: phone || undefined,
-      });
+    // Optimistic UI update immediately
+    setUser({ ...user, name: nextName, phone: nextPhone });
+    toast.success("Profile updated successfully");
 
-      if (user) {
-        const { data: profile } = await supabase
-          .from("profiles")
-          .select("*")
-          .eq("id", user.id)
-          .maybeSingle();
-
-        if (profile) {
-          const {
-            data: { session },
-          } = await supabase.auth.getSession();
-
-          if (session) {
-            setAuth(profile, {
-              access_token: session.access_token,
-              refresh_token: session.refresh_token,
-            });
-          }
+    // Send update request in background and roll back if it fails
+    authApi
+      .updateProfile({
+        name: nextName,
+        phone: nextPhone || undefined,
+      })
+      .then((updatedProfile) => {
+        if (updatedProfile) {
+          setUser(updatedProfile);
         }
-      }
-
-      toast.success("Profile updated successfully");
-    } catch (err: any) {
-      toast.error(err.message || "Failed to update profile");
-    } finally {
-      setLoading(false);
-    }
+      })
+      .catch((err: any) => {
+        setUser(prevUser);
+        setName(prevName);
+        setPhone(prevPhone);
+        toast.error(err?.message || "Failed to update profile. Changes reverted.");
+      });
   };
 
   if (!user) return null;
@@ -102,6 +94,9 @@ export default function ProfileSettings() {
                 <img
                   src={profilePreview}
                   alt="Profile"
+                  width={128}
+                  height={128}
+                  decoding="async"
                   className="h-24 w-24 sm:h-28 sm:w-28 md:h-32 md:w-32 rounded-full object-cover border"
                 />
               ) : (

@@ -7,7 +7,33 @@ const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 if (!supabaseUrl || !supabaseServiceKey) {
   logger.error(
     "SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is not defined in environment variables!",
+    { category: "DB_CONNECTIVITY_FAILED" },
   );
+}
+
+function createFetchWithTimeout(timeoutMs = 12000): typeof fetch {
+  return async (
+    input: Parameters<typeof fetch>[0],
+    init?: Parameters<typeof fetch>[1],
+  ): Promise<Response> => {
+    const controller = new AbortController();
+    const callerSignal = init?.signal;
+    const onAbort = () => controller.abort(callerSignal?.reason);
+    if (callerSignal) {
+      if (callerSignal.aborted) controller.abort(callerSignal.reason);
+      else callerSignal.addEventListener("abort", onAbort, { once: true });
+    }
+    const timer = setTimeout(
+      () => controller.abort(new Error(`Timeout after ${timeoutMs}ms`)),
+      timeoutMs,
+    );
+    try {
+      return await fetch(input, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+      if (callerSignal) callerSignal.removeEventListener("abort", onAbort);
+    }
+  };
 }
 
 export const supabase: SupabaseClient = createClient(supabaseUrl, supabaseServiceKey, {
@@ -15,10 +41,40 @@ export const supabase: SupabaseClient = createClient(supabaseUrl, supabaseServic
     persistSession: false,
     autoRefreshToken: false,
   },
+  global: {
+    fetch: createFetchWithTimeout(12000),
+  },
 });
 
 export async function getSupabaseClient(): Promise<SupabaseClient> {
   return supabase;
+}
+
+export async function checkDatabaseHealth(
+  timeoutMs = 5000,
+): Promise<{ healthy: boolean; latencyMs: number; error?: string }> {
+  const start = Date.now();
+  try {
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      setTimeout(
+        () => reject(new Error(`Database health check timed out (${timeoutMs}ms)`)),
+        timeoutMs,
+      );
+    });
+    const queryPromise = supabase.from("profiles").select("id").limit(1);
+    const { error } = await Promise.race([queryPromise, timeoutPromise]);
+    const latencyMs = Date.now() - start;
+    if (error) {
+      return { healthy: false, latencyMs, error: error.message };
+    }
+    return { healthy: true, latencyMs };
+  } catch (err) {
+    return {
+      healthy: false,
+      latencyMs: Date.now() - start,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
 }
 
 export class SupabaseStorageService {

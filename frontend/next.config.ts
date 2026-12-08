@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone", // required for Docker runner stage (produces .next/standalone/server.js)
+  compress: true,
+  poweredByHeader: false,
   images: {
     remotePatterns: [
       {
@@ -13,6 +15,28 @@ const nextConfig: NextConfig = {
         hostname: "images.unsplash.com",
       },
     ],
+  },
+  async headers() {
+    return [
+      {
+        source: "/api/(auth|orders|payments|admin|uploads)(.*)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-store, no-cache, must-revalidate, private",
+          },
+        ],
+      },
+      {
+        source: "/(images|media)/(.*)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=2592000, stale-while-revalidate=86400",
+          },
+        ],
+      },
+    ];
   },
   async rewrites() {
     const backendUrl = process.env.BACKEND_API_URL || "http://localhost:5001";

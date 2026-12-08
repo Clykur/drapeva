@@ -16,16 +16,35 @@ import {
 } from "recharts";
 import { AdminLayout } from "@/components/admin/admin-layout";
 import { AnalyticsNav } from "@/components/admin/analytics-nav";
+import { RecoveryStateCard } from "@/components/error-boundary";
 import { adminStatsApi } from "@/lib/api";
 import { formatINR } from "@/lib/types";
 
 const COLORS = ["#10b981", "#3b82f6", "#f59e0b", "#8b5cf6", "#ec4899"];
 
 export default function CustomersAnalytics() {
-  const { data: stats, isLoading } = useQuery({
+  const {
+    data: stats,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["admin-customers-analytics"],
     queryFn: adminStatsApi.getCustomerAnalytics,
   });
+
+  if (isError) {
+    return (
+      <AdminLayout title="Customers & Geography" subtitle="Audience demographic intelligence">
+        <AnalyticsNav />
+        <RecoveryStateCard
+          title="Customer Analytics Unavailable"
+          message="Unable to load customer metrics. Please retry."
+          onRetry={() => void refetch()}
+        />
+      </AdminLayout>
+    );
+  }
 
   if (isLoading || !stats) {
     return (

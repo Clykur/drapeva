@@ -55,12 +55,21 @@ export default function AdminCustomers() {
         .eq("id", id);
       if (error) throw error;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-customers"] });
+    onMutate: async ({ id, role }) => {
+      await queryClient.cancelQueries({ queryKey: ["admin-customers"] });
+      const prev = queryClient.getQueryData<Profile[]>(["admin-customers"]);
+      queryClient.setQueryData<Profile[]>(["admin-customers"], (old = []) =>
+        old.map((c) => (c.id === id ? { ...c, role } : c)),
+      );
       toast.success("User role updated successfully");
+      return { prev };
     },
-    onError: (err: any) => {
-      toast.error(err.message || "Failed to update role");
+    onError: (err: any, _vars, ctx) => {
+      if (ctx?.prev) queryClient.setQueryData(["admin-customers"], ctx.prev);
+      toast.error(err?.message || "Failed to update role. Changes reverted.");
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-customers"] });
     },
   });
 

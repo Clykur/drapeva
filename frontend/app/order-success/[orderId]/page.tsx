@@ -222,6 +222,10 @@ export default function OrderSuccessPage() {
                     <img
                       src={item.product_image}
                       alt={item.product_name}
+                      width={48}
+                      height={64}
+                      loading="lazy"
+                      decoding="async"
                       className="h-16 w-12 object-cover border border-border/60 shrink-0"
                     />
                   )}

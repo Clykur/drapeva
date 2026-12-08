@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/admin/admin-layout";
+import { RecoveryStateCard } from "@/components/error-boundary";
 import { Combobox } from "@/components/combobox";
 import { adminStatsApi } from "@/lib/api";
 import { Calendar } from "lucide-react";
@@ -24,7 +25,7 @@ export default function AdminDashboard() {
   const [customStartDate, setCustomStartDate] = useState("");
   const [customEndDate, setCustomEndDate] = useState("");
 
-  const { data, isLoading, isFetching } = useQuery({
+  const { data, isLoading, isFetching, isError, refetch } = useQuery({
     queryKey: ["admin-command-center", dateRange, customStartDate, customEndDate],
     queryFn: () =>
       adminStatsApi.getCommandCenterData({
@@ -145,6 +146,12 @@ export default function AdminDashboard() {
               </div>
             </div>
           </div>
+        ) : isError ? (
+          <RecoveryStateCard
+            title="Dashboard Data Unavailable"
+            message="Unable to load command center metrics. Please retry."
+            onRetry={() => void refetch()}
+          />
         ) : null}
       </div>
     </AdminLayout>

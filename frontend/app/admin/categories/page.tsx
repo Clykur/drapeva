@@ -29,36 +29,84 @@ export default function AdminCategories() {
   const { data: cats = [], isLoading } = useQuery({
     queryKey: ["admin-categories"],
     queryFn: categoriesApi.adminList,
+    staleTime: 30 * 60 * 1000,
   });
 
   const createMut = useMutation({
     mutationFn: (d: typeof empty) => categoriesApi.create(d),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-categories"] });
+    onMutate: async (d) => {
+      await qc.cancelQueries({ queryKey: ["admin-categories"] });
+      const prev = qc.getQueryData<Category[]>(["admin-categories"]);
+      const tempCat: Category = {
+        id: `temp-${Date.now()}`,
+        name: d.name,
+        slug: d.slug,
+        description: d.description || null,
+        image: d.image || null,
+        sort_order: (prev?.length || 0) + 1,
+        is_active: true,
+        created_at: new Date().toISOString(),
+      };
+      qc.setQueryData<Category[]>(["admin-categories"], (old = []) => [...old, tempCat]);
       toast.success("Category created");
       resetForm();
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-categories"], ctx.prev);
+      toast.error(e?.message || "Failed to create category. Changes reverted.");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["admin-categories"] });
+      qc.invalidateQueries({ queryKey: ["categories"] });
+      qc.invalidateQueries({ queryKey: ["search-categories"] });
+    },
   });
 
   const updateMut = useMutation({
     mutationFn: ({ id, d }: { id: string; d: Partial<typeof empty> }) =>
       categoriesApi.update(id, d),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-categories"] });
+    onMutate: async ({ id, d }) => {
+      await qc.cancelQueries({ queryKey: ["admin-categories"] });
+      const prev = qc.getQueryData<Category[]>(["admin-categories"]);
+      qc.setQueryData<Category[]>(["admin-categories"], (old = []) =>
+        old.map((c) => (c.id === id ? { ...c, ...d } : c)),
+      );
       toast.success("Category updated");
       resetForm();
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-categories"], ctx.prev);
+      toast.error(e?.message || "Failed to update category. Changes reverted.");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["admin-categories"] });
+      qc.invalidateQueries({ queryKey: ["categories"] });
+      qc.invalidateQueries({ queryKey: ["search-categories"] });
+    },
   });
 
   const deleteMut = useMutation({
     mutationFn: categoriesApi.delete,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-categories"] });
+    onMutate: async (id: string) => {
+      await qc.cancelQueries({ queryKey: ["admin-categories"] });
+      const prev = qc.getQueryData<Category[]>(["admin-categories"]);
+      qc.setQueryData<Category[]>(["admin-categories"], (old = []) =>
+        old.filter((c) => c.id !== id),
+      );
       toast.success("Category deleted");
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-categories"], ctx.prev);
+      toast.error(e?.message || "Failed to delete category. Changes reverted.");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["admin-categories"] });
+      qc.invalidateQueries({ queryKey: ["categories"] });
+      qc.invalidateQueries({ queryKey: ["search-categories"] });
+    },
   });
 
   const resetForm = () => {
@@ -218,7 +266,17 @@ export default function AdminCategories() {
               key={c.id}
               className="border border-border bg-background hover:shadow-[var(--shadow-card)] transition-shadow"
             >
-              {c.image && <img src={c.image} className="h-32 w-full object-cover" />}
+              {c.image && (
+                <img
+                  src={c.image}
+                  alt={c.name}
+                  width={400}
+                  height={128}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-32 w-full object-cover"
+                />
+              )}
               {!c.image && (
                 <div className="h-32 bg-champagne/20 flex items-center justify-center">
                   <Tag className="h-8 w-8 text-muted-foreground/40" />

@@ -53,16 +53,28 @@ async function getCartResponse(userId: string) {
 
   if (error) throw error;
 
-  const items = [];
-  for (const item of cartItems || []) {
-    const { data: variant } = await supabase
-      .from("ProductVariant")
-      .select("*")
-      .eq("productId", item.product_id)
-      .eq("size", item.size)
-      .maybeSingle();
+  const rows = cartItems || [];
+  if (rows.length === 0) {
+    return { id: userId, userId, items: [] };
+  }
 
-    if (variant) {
+  const productIds = Array.from(new Set(rows.map((item: any) => item.product_id).filter(Boolean)));
+  const { data: variants, error: varErr } = await supabase
+    .from("ProductVariant")
+    .select("*")
+    .in("productId", productIds);
+
+  if (varErr) throw varErr;
+
+  const variantMap = new Map<string, any>();
+  for (const v of variants || []) {
+    variantMap.set(`${v.productId}:${v.size}`, v);
+  }
+
+  const items = [];
+  for (const item of rows) {
+    const variant = variantMap.get(`${item.product_id}:${item.size}`);
+    if (variant && item.product) {
       items.push({
         id: item.id,
         cartId: userId,
@@ -231,25 +243,46 @@ router.post(
     }
 
     try {
-      for (const item of items) {
-        const { data: variant } = await supabase
-          .from("ProductVariant")
-          .select("productId, size")
-          .eq("id", item.variantId)
-          .maybeSingle();
+      const variantIds = Array.from(
+        new Set(items.map((item: any) => item.variantId).filter(Boolean)),
+      );
 
-        if (variant) {
-          await supabase.from("cart_items").upsert(
-            {
+      if (variantIds.length > 0) {
+        const { data: variants, error: varErr } = await supabase
+          .from("ProductVariant")
+          .select("id, productId, size")
+          .in("id", variantIds);
+
+        if (varErr) throw varErr;
+
+        const variantMap = new Map<string, any>();
+        for (const v of variants || []) {
+          variantMap.set(v.id, v);
+        }
+
+        const dedupedRows = new Map<
+          string,
+          { user_id: string; product_id: string; quantity: number; size: string }
+        >();
+        for (const item of items) {
+          const variant = variantMap.get(item.variantId);
+          if (variant) {
+            const key = `${variant.productId}:${variant.size}`;
+            dedupedRows.set(key, {
               user_id: req.user!.id,
               product_id: variant.productId,
               quantity: item.quantity,
               size: variant.size,
-            },
-            {
-              onConflict: "user_id,product_id,size",
-            },
-          );
+            });
+          }
+        }
+
+        const rowsToUpsert = Array.from(dedupedRows.values());
+        if (rowsToUpsert.length > 0) {
+          const { error: upsertErr } = await supabase.from("cart_items").upsert(rowsToUpsert, {
+            onConflict: "user_id,product_id,size",
+          });
+          if (upsertErr) throw upsertErr;
         }
       }
 

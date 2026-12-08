@@ -16,16 +16,35 @@ import {
 } from "recharts";
 import { AdminLayout } from "@/components/admin/admin-layout";
 import { AnalyticsNav } from "@/components/admin/analytics-nav";
+import { RecoveryStateCard } from "@/components/error-boundary";
 import { adminStatsApi } from "@/lib/api";
 import { formatINR } from "@/lib/types";
 
 const COLORS = ["#C6A87C", "#1F2937", "#9CA3AF", "#D4BA96", "#4B5563"];
 
 export default function MarketingAnalytics() {
-  const { data: stats, isLoading } = useQuery({
+  const {
+    data: stats,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["admin-marketing-analytics"],
     queryFn: adminStatsApi.getMarketingAnalytics,
   });
+
+  if (isError) {
+    return (
+      <AdminLayout title="Marketing & Funnel" subtitle="Acquisition and conversion metrics">
+        <AnalyticsNav />
+        <RecoveryStateCard
+          title="Marketing Analytics Unavailable"
+          message="Unable to load marketing metrics. Please retry."
+          onRetry={() => void refetch()}
+        />
+      </AdminLayout>
+    );
+  }
 
   if (isLoading || !stats) {
     return (

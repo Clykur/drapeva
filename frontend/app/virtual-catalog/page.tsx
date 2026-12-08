@@ -76,7 +76,10 @@ export default function VirtualCatalog() {
           <div className="aspect-[3/4] overflow-hidden bg-champagne/10 border-b md:border-b-0 md:border-r border-border">
             <img
               src={current.image}
-              alt=""
+              alt={current.title}
+              width={600}
+              height={800}
+              decoding="async"
               className="w-full h-full object-cover transition-all duration-700 animate-rise"
             />
           </div>

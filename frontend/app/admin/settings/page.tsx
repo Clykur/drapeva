@@ -25,16 +25,44 @@ export default function AdminSettings() {
   } = useQuery({
     queryKey: ["admin-settings"],
     queryFn: settingsApi.getSettings,
+    staleTime: 30 * 60 * 1000,
   });
 
   const updateSettingsMut = useMutation({
     mutationFn: (data: Record<string, any>) => settingsApi.updateSettings(data),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-settings"] });
+    onMutate: async (newData) => {
+      await qc.cancelQueries({ queryKey: ["admin-settings"] });
+      await qc.cancelQueries({ queryKey: ["site-settings"] });
+      const prevAdmin = qc.getQueryData<any[]>(["admin-settings"]);
+      const prevSite = qc.getQueryData<any[]>(["site-settings"]);
+
+      const applyOptimistic = (old: any[] = []) => {
+        const map = new Map(old.map((item) => [item.key, item]));
+        const now = new Date().toISOString();
+        for (const [key, value] of Object.entries(newData)) {
+          map.set(key, { key, value, updated_at: now });
+        }
+        return Array.from(map.values());
+      };
+
+      qc.setQueryData(["admin-settings"], applyOptimistic);
+      qc.setQueryData(["site-settings"], applyOptimistic);
       toast.success("Store settings updated successfully");
+
+      return { prevAdmin, prevSite };
     },
-    onError: (err: any) => {
-      toast.error(err.message || "Failed to update settings");
+    onError: (err: any, _vars, context) => {
+      if (context?.prevAdmin) {
+        qc.setQueryData(["admin-settings"], context.prevAdmin);
+      }
+      if (context?.prevSite) {
+        qc.setQueryData(["site-settings"], context.prevSite);
+      }
+      toast.error(err?.message || "Failed to update settings. Changes reverted.");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["admin-settings"] });
+      qc.invalidateQueries({ queryKey: ["site-settings"] });
     },
   });
 

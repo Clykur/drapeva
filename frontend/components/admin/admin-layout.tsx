@@ -5,6 +5,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth-store";
 import { toast } from "sonner";
+import { RecoveryStateCard } from "@/components/error-boundary";
 import {
   LayoutDashboard,
   ShoppingBag,
@@ -74,28 +75,55 @@ interface AdminLayoutProps {
 }
 
 export function AdminLayout({ children, title, subtitle, actions, activeHref }: AdminLayoutProps) {
-  const { user, isAuthenticated, isAdmin, logout, isLoggingOut } = useAuth();
+  const {
+    user,
+    loading,
+    status,
+    error,
+    retrySession,
+    isAuthenticated,
+    isAdmin,
+    logout,
+    isLoggingOut,
+  } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
 
   useEffect(() => {
-    if (isLoggingOut) return;
+    if (loading || status === "initializing" || status === "error" || isLoggingOut) return;
 
-    if (!isAuthenticated()) {
+    if (status === "unauthenticated" || !isAuthenticated()) {
       toast.error("Please sign in to access the admin panel");
-      router.push("/login");
+      router.replace(`/login?redirect=${encodeURIComponent(pathname || "/admin")}`);
     } else if (!isAdmin()) {
-      router.push("/access-denied");
+      router.replace("/access-denied");
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, isLoggingOut]);
+  }, [loading, status, user, isLoggingOut, pathname, router, isAuthenticated, isAdmin]);
 
-  if (!user || !isAdmin()) {
+  if (loading || status === "initializing") {
     return (
-      <div className="flex min-h-screen items-center justify-center">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-gold border-t-transparent" />
+        <p className="text-xs uppercase tracking-widest text-muted-foreground">
+          Verifying admin session...
+        </p>
       </div>
     );
+  }
+
+  if (status === "error") {
+    return (
+      <RecoveryStateCard
+        title="Admin Session Unavailable"
+        message={error || "Unable to verify administrator credentials. Please retry."}
+        onRetry={() => void retrySession()}
+        showLogin
+      />
+    );
+  }
+
+  if (!user || !isAdmin()) {
+    return null;
   }
 
   const handleLogout = async () => {

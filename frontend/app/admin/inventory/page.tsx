@@ -25,11 +25,25 @@ export default function AdminInventory() {
   const updateStockMut = useMutation({
     mutationFn: ({ id, quantity }: { id: string; quantity: number }) =>
       productsApi.updateStock(id, quantity),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-products"] });
+    onMutate: async ({ id, quantity }) => {
+      await qc.cancelQueries({ queryKey: ["admin-products"] });
+      const prev = qc.getQueryData<Product[]>(["admin-products"]);
+      qc.setQueryData<Product[]>(["admin-products"], (old = []) =>
+        old.map((p) =>
+          p.id === id ? { ...p, stock_quantity: quantity, inStock: quantity > 0 } : p,
+        ),
+      );
       toast.success("Stock updated");
+      return { prev };
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e: any, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["admin-products"], ctx.prev);
+      toast.error(e?.message || "Failed to update stock. Changes reverted.");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["admin-products"] });
+      qc.invalidateQueries({ queryKey: ["shop-products"] });
+    },
   });
 
   const filtered = products.filter((p: Product) => {
@@ -135,6 +149,11 @@ export default function AdminInventory() {
                       <td className="p-4 w-16">
                         <img
                           src={p.image || "/media/placeholder-saree.jpg"}
+                          alt={p.name}
+                          width={32}
+                          height={40}
+                          loading="lazy"
+                          decoding="async"
                           className="h-10 w-8 object-cover border border-border"
                         />
                       </td>

@@ -16,6 +16,7 @@ import { useAuth } from "@/lib/auth-store";
 import { notificationsApi } from "@/lib/api";
 import type { Notification } from "@/lib/types";
 import { DashboardLayout } from "@/components/dashboard/dashboard-layout";
+import { RecoveryStateCard } from "@/components/error-boundary";
 
 const TYPE_ICONS: Record<string, any> = {
   order_placed: Package,
@@ -49,11 +50,17 @@ export default function Notifications() {
   const { user } = useAuth();
   const qc = useQueryClient();
 
-  const { data: notifications = [], isLoading } = useQuery({
+  const {
+    data: notifications = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["my-notifications", user?.id],
     queryFn: () => (user ? notificationsApi.list(user.id) : Promise.resolve([])),
     enabled: !!user,
-    refetchInterval: 4000,
+    staleTime: 30_000,
+    refetchInterval: false,
   });
 
   const markReadMut = useMutation({
@@ -85,6 +92,7 @@ export default function Notifications() {
         qc.setQueryData(["my-notifications", user?.id], context.previousNotifications);
         qc.setQueryData(["unread-notifications-count", user?.id], context.previousUnreadCount);
       }
+      toast.error("Failed to mark notification as read. Changes reverted.");
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["my-notifications", user?.id] });
@@ -115,6 +123,7 @@ export default function Notifications() {
         qc.setQueryData(["my-notifications", user?.id], context.previousNotifications);
         qc.setQueryData(["unread-notifications-count", user?.id], context.previousUnreadCount);
       }
+      toast.error("Failed to mark all notifications as read. Changes reverted.");
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["my-notifications", user?.id] });
@@ -151,6 +160,12 @@ export default function Notifications() {
             <div key={i} className="border border-border p-4 animate-pulse h-16 bg-champagne/5" />
           ))}
         </div>
+      ) : isError ? (
+        <RecoveryStateCard
+          title="Could Not Load Notifications"
+          message="There was a problem loading your alerts. Please retry."
+          onRetry={() => void refetch()}
+        />
       ) : notifications.length === 0 ? (
         <div className="py-16 text-center border border-dashed border-border">
           <Bell className="h-10 w-10 mx-auto text-muted-foreground stroke-1 mb-4" />

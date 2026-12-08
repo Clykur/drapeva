@@ -119,6 +119,7 @@ export default function AddressBook() {
   const { data: settings = [] } = useQuery({
     queryKey: ["site-settings"],
     queryFn: settingsApi.getSettings,
+    staleTime: 30 * 60 * 1000,
   });
 
   const configuredShippingCost = (() => {
@@ -347,7 +348,8 @@ export default function AddressBook() {
   };
 
   const persistAddress = async (userId: string, data: FormState) => {
-    setSaving(true);
+    const isEdit = Boolean(editId);
+    const targetEditId = editId;
     const addressData = {
       user_id: userId,
       label: data.label,
@@ -368,20 +370,18 @@ export default function AddressBook() {
       shipping_charge: data.shipping_charge,
     };
 
-    try {
-      if (editId) {
-        await updateAddress(editId, addressData);
-        toast.success("Address updated");
-      } else {
-        await addAddress(addressData as Omit<CustomerAddress, "id" | "created_at" | "updated_at">);
-        toast.success("Address saved successfully");
-      }
-      resetForm();
-    } catch (err: any) {
-      toast.error(err.message || "Failed to save address");
-    } finally {
-      setSaving(false);
-    }
+    // Optimistic UI: close form and notify immediately while store updates optimistically
+    resetForm();
+    toast.success(isEdit ? "Address updated" : "Address saved successfully");
+
+    const op =
+      isEdit && targetEditId
+        ? updateAddress(targetEditId, addressData)
+        : addAddress(addressData as Omit<CustomerAddress, "id" | "created_at" | "updated_at">);
+
+    op.catch((err: any) => {
+      toast.error(err?.message || "Failed to save address. Changes reverted.");
+    });
   };
 
   // ── Delete / set default ──────────────────────────────────────────────────

@@ -4,84 +4,79 @@ import { useState, useEffect } from "react";
 import { WifiOff, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
+/**
+ * Non-destructive offline banner: keeps children mounted so user form inputs,
+ * navigation state, and React Query caches are never destroyed by transient offline blips.
+ */
 export function OfflineDetector({ children }: { children: React.ReactNode }) {
   const [isOffline, setIsOffline] = useState(false);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      setIsOffline(!window.navigator.onLine);
+    if (typeof window === "undefined") return;
 
-      const handleOnline = () => {
-        setIsOffline(false);
-        toast.success("Connection restored. Welcome back!", {
-          icon: "✨",
-        });
-      };
+    setIsOffline(!window.navigator.onLine);
 
-      const handleOffline = () => {
-        setIsOffline(true);
-        toast.error("You are offline. Please check your connection.");
-      };
+    const handleOnline = () => {
+      setIsOffline(false);
+      toast.success("Connection restored. Welcome back!");
+    };
 
-      window.addEventListener("online", handleOnline);
-      window.addEventListener("offline", handleOffline);
+    const handleOffline = () => {
+      setIsOffline(true);
+      toast.error("You are offline. Please check your connection.");
+    };
 
-      return () => {
-        window.removeEventListener("online", handleOnline);
-        window.removeEventListener("offline", handleOffline);
-      };
-    }
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
   }, []);
 
   const handleRetry = () => {
-    if (typeof window !== "undefined") {
-      const online = window.navigator.onLine;
-      if (online) {
-        setIsOffline(false);
-        toast.success("Connection restored!");
-      } else {
-        toast.error("Still offline. Please check your connection.");
-      }
+    if (typeof window === "undefined") return;
+    if (window.navigator.onLine) {
+      setIsOffline(false);
+      toast.success("Connection restored!");
+    } else {
+      toast.error("Still offline. Please check your connection.");
     }
   };
 
-  if (isOffline) {
-    return (
-      <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-background px-6 text-center select-none animate-fade-in">
-        {/* Decorative Grid */}
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,oklch(0.91_0.012_80/0.15)_1px,transparent_1px),linear-gradient(to_bottom,oklch(0.91_0.012_80/0.15)_1px,transparent_1px)] bg-[size:4rem_4rem] pointer-events-none" />
-
-        {/* Luxury Frame */}
-        <div className="absolute inset-8 border border-gold/10 pointer-events-none" />
-        <div className="absolute inset-10 border border-gold/5 pointer-events-none" />
-
-        <div className="relative z-10 max-w-md w-full border border-gold/20 bg-champagne/10 backdrop-blur-md p-10 shadow-soft space-y-6">
-          <div className="h-16 w-16 mx-auto rounded bg-gold/10 grid place-items-center text-gold border border-gold/20">
-            <WifiOff className="h-7 w-7" />
+  return (
+    <>
+      {isOffline && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:max-w-sm z-[9999] border border-gold/40 bg-background/95 backdrop-blur-md p-4 shadow-xl flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-9 w-9 shrink-0 rounded bg-gold/10 grid place-items-center text-gold border border-gold/20">
+              <WifiOff className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wider text-foreground">
+                You're Offline
+              </p>
+              <p className="text-[11px] text-muted-foreground truncate">
+                Waiting for network reconnection...
+              </p>
+            </div>
           </div>
-
-          <div className="space-y-2">
-            <p className="eyebrow text-gold text-center">Connection Lost</p>
-            <h1 className="font-display text-3xl text-ink font-semibold tracking-wide">
-              You're Offline
-            </h1>
-            <p className="text-sm text-muted-foreground leading-relaxed mt-4">
-              Check your internet connection and try again. We will automatically reconnect you once
-              your network is restored.
-            </p>
-          </div>
-
           <button
+            type="button"
             onClick={handleRetry}
-            className="w-full inline-flex items-center justify-center gap-2 bg-foreground text-background px-6 py-4 text-xs font-semibold tracking-widest uppercase hover:bg-gold hover:text-gold-foreground transition-all duration-300"
+            className="shrink-0 inline-flex items-center gap-1.5 bg-foreground text-background px-3 py-2 text-[10px] font-semibold uppercase tracking-widest hover:bg-gold hover:text-gold-foreground transition-colors"
           >
-            <RotateCcw className="h-4.5 w-4.5" />
-            Retry Connection
+            <RotateCcw className="h-3 w-3" />
+            Retry
           </button>
         </div>
-      </div>
-    );
-  }
-
-  return <>{children}</>;
+      )}
+      {children}
+    </>
+  );
 }

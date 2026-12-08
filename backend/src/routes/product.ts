@@ -154,6 +154,17 @@ router.get("/collections", async (req: Request, res: Response, next: NextFunctio
 router.get("/", async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { category, collection, fabric, query, sort, minPrice, maxPrice } = req.query;
+    const cacheKey = `maaya:products:list:${JSON.stringify({
+      category: category || "",
+      collection: collection || "",
+      fabric: fabric || "",
+      query: query || "",
+      sort: sort || "",
+      minPrice: minPrice || "",
+      maxPrice: maxPrice || "",
+    })}`;
+    const cached = await CacheService.get<any[]>(cacheKey);
+    if (cached) return res.json(cached);
 
     let categoryId = null;
     if (category && category !== "all") {
@@ -201,7 +212,9 @@ router.get("/", async (req: Request, res: Response, next: NextFunction) => {
       return res.status(500).json({ error: error.message });
     }
 
-    res.json(products.map(mapProduct));
+    const mapped = products.map(mapProduct);
+    await CacheService.set(cacheKey, mapped, 300);
+    res.json(mapped);
   } catch (err) {
     next(err);
   }
@@ -306,6 +319,7 @@ router.post(
       }
 
       await CacheService.clearPattern("maaya:product:*");
+      await CacheService.clearPattern("maaya:products:*");
       res.status(201).json(mapProduct(p));
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -377,6 +391,7 @@ router.put(
 
       await CacheService.del(`maaya:product:${id}`);
       await CacheService.clearPattern("maaya:product:*");
+      await CacheService.clearPattern("maaya:products:*");
 
       res.json(mapProduct(p));
     } catch (err) {
@@ -404,6 +419,7 @@ router.delete(
       // Invalidate caches
       await CacheService.del(`maaya:product:${id}`);
       await CacheService.clearPattern("maaya:product:*");
+      await CacheService.clearPattern("maaya:products:*");
 
       res.json({ message: "Product deleted successfully" });
     } catch (err) {
@@ -486,8 +502,12 @@ router.post(
 router.get("/:id/reviews", async (req: Request, res: Response, next: NextFunction) => {
   const { id } = req.params;
   const { sort, rating } = req.query;
+  const cacheKey = `maaya:reviews:${id}:${sort || "default"}:${rating || "all"}`;
 
   try {
+    const cached = await CacheService.get<any[]>(cacheKey);
+    if (cached) return res.json(cached);
+
     let q = supabase
       .from("reviews")
       .select("*, user:profiles(name), media:review_media(*)")
@@ -514,7 +534,9 @@ router.get("/:id/reviews", async (req: Request, res: Response, next: NextFunctio
       return res.status(500).json({ error: error.message });
     }
 
-    res.json(reviews.map(mapReview));
+    const mapped = reviews.map(mapReview);
+    await CacheService.set(cacheKey, mapped, 300);
+    res.json(mapped);
   } catch (err) {
     next(err);
   }
@@ -549,6 +571,7 @@ router.post(
         return res.status(500).json({ error: error.message });
       }
 
+      await CacheService.clearPattern(`maaya:reviews:${updatedReview.product_id}:*`);
       res.json(mapReview(updatedReview));
     } catch (err) {
       next(err);
@@ -581,6 +604,7 @@ router.post(
         return res.status(500).json({ error: error.message });
       }
 
+      await CacheService.clearPattern(`maaya:reviews:${updatedReview.product_id}:*`);
       res.json(mapReview(updatedReview));
     } catch (err) {
       next(err);
@@ -616,6 +640,9 @@ router.post(
         return res.status(500).json({ error: error.message });
       }
 
+      await CacheService.clearPattern(`maaya:reviews:${updatedReview.product_id}:*`);
+      await CacheService.clearPattern("maaya:product:*");
+      await CacheService.clearPattern("maaya:products:*");
       res.json(mapReview(updatedReview));
     } catch (err) {
       next(err);
