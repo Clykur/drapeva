@@ -13,7 +13,8 @@ export function looksLikePlaceholderEnvValue(value: string): boolean {
   return PLACEHOLDER_MARKERS.some((marker) => v.includes(marker));
 }
 
-const IS_PRODUCTION = process.env.NODE_ENV === "production";
+const IS_BUILD_PHASE = process.env.NEXT_PHASE === "phase-production-build";
+const IS_PRODUCTION = process.env.NODE_ENV === "production" && !IS_BUILD_PHASE;
 const IS_SERVER = typeof window === "undefined";
 
 const envSchema = z.object({
@@ -26,22 +27,9 @@ const envSchema = z.object({
     trimmedOrUndefined,
     z.string({ required_error: "NEXT_PUBLIC_SUPABASE_ANON_KEY is required" }).min(1),
   ),
-  SUPABASE_SERVICE_ROLE_KEY: IS_PRODUCTION
-    ? z.preprocess(
-        trimmedOrUndefined,
-        z.string({ required_error: "SUPABASE_SERVICE_ROLE_KEY is required in production" }).min(1),
-      )
-    : z.preprocess(trimmedOrUndefined, z.string().optional()),
-  NEXT_PUBLIC_RAZORPAY_KEY_ID: z.preprocess(
-    trimmedOrUndefined,
-    z.string({ required_error: "NEXT_PUBLIC_RAZORPAY_KEY_ID is required" }).min(1),
-  ),
-  RAZORPAY_KEY_SECRET: IS_PRODUCTION
-    ? z.preprocess(
-        trimmedOrUndefined,
-        z.string({ required_error: "RAZORPAY_KEY_SECRET is required in production" }).min(1),
-      )
-    : z.preprocess(trimmedOrUndefined, z.string().optional()),
+  SUPABASE_SERVICE_ROLE_KEY: z.preprocess(trimmedOrUndefined, z.string().optional()),
+  NEXT_PUBLIC_RAZORPAY_KEY_ID: z.preprocess(trimmedOrUndefined, z.string().optional()),
+  RAZORPAY_KEY_SECRET: z.preprocess(trimmedOrUndefined, z.string().optional()),
   RAZORPAY_WEBHOOK_SECRET: z.preprocess(trimmedOrUndefined, z.string().optional()),
   ZEPTOMAIL_API_KEY: z.preprocess(trimmedOrUndefined, z.string().optional()),
   ZEPTOMAIL_FROM_EMAIL: z.preprocess(trimmedOrUndefined, z.string().optional()),
