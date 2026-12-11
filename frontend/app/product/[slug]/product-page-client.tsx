@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { motion, useReducedMotion } from "framer-motion";
 import {
-  Heart,
   ShoppingBag,
   Truck,
   Sparkles,
@@ -25,6 +25,11 @@ import { ProductCard } from "@/components/product-card";
 import { ProductZoom } from "@/components/product-zoom";
 import { useAuth } from "@/lib/auth-store";
 import { toast } from "sonner";
+import {
+  AnimatedHeartIcon,
+  LUXURY_EASE,
+  MagneticWrapper,
+} from "@/components/motion/motion-primitives";
 
 interface ProductPageClientProps {
   initialProduct: Product;
@@ -39,6 +44,7 @@ export default function ProductPageClient({ initialProduct, slug }: ProductPageC
   const router = useRouter();
   const pathname = usePathname();
   const isAuthenticated = useAuth((s) => s.isAuthenticated());
+  const prefersReducedMotion = Boolean(useReducedMotion());
   const [active, setActive] = useState(0);
   const [openSection, setOpenSection] = useState<string | null>("details");
   // const [view360, setView360] = useState(false);
@@ -215,16 +221,25 @@ Thank you!`);
             {dynamicGallery.map((img, i) => (
               <button
                 key={i}
+                type="button"
                 onClick={() => {
                   setActive(i);
                   //  setView360(false);
                 }}
-                className={`aspect-[3/4] w-16 md:w-24 shrink-0 overflow-hidden border transition-all duration-300 snap-start ${
+                className={`relative aspect-[3/4] w-16 md:w-24 shrink-0 overflow-hidden border transition-all duration-300 snap-start cursor-pointer ${
                   active === i
-                    ? "border-gold ring-1 ring-gold"
-                    : "border-border/60 hover:border-foreground/50"
+                    ? "border-gold"
+                    : "border-border/60 hover:border-foreground/50 opacity-75 hover:opacity-100"
                 }`}
               >
+                {active === i && (
+                  <motion.span
+                    layoutId="product-thumb-active-ring"
+                    transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 ring-2 ring-inset ring-gold z-10"
+                  />
+                )}
                 <img
                   src={img}
                   alt={`${product.name} view ${i + 1}`}
@@ -232,7 +247,7 @@ Thank you!`);
                   height={128}
                   loading={i === 0 ? "eager" : "lazy"}
                   decoding="async"
-                  className="h-full w-full object-cover"
+                  className="h-full w-full object-cover transition-transform duration-500 hover:scale-105"
                   onError={(e) => {
                     (e.target as HTMLImageElement).src = "/media/placeholder-saree.jpg";
                   }}
@@ -317,9 +332,13 @@ Thank you!`);
               <p className="eyebrow text-foreground/80 font-bold">Size / Length</p>
             </div>
             <div className="mt-4 flex flex-wrap gap-2.5">
-              <button className="border border-foreground bg-foreground text-background font-semibold px-5 py-2.5 text-xs uppercase tracking-wider transition-all duration-300">
+              <motion.button
+                type="button"
+                whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+                className="relative border border-foreground bg-foreground text-background font-semibold px-5 py-2.5 text-xs uppercase tracking-wider transition-all duration-300 cursor-pointer"
+              >
                 Free Size
-              </button>
+              </motion.button>
             </div>
           </div>
 
@@ -327,6 +346,7 @@ Thank you!`);
           <div className="pt-4">
             <div className="flex gap-3 h-[3.5rem]">
               <button
+                type="button"
                 onClick={() => {
                   if (!isAuthenticated) {
                     handleLoginRedirect();
@@ -335,43 +355,50 @@ Thank you!`);
                   toggleWishlist(product);
                 }}
                 aria-label="Wishlist"
-                className="w-14 shrink-0 grid place-items-center border border-border bg-background hover:border-foreground transition-all duration-300 group"
+                className="w-14 shrink-0 grid place-items-center border border-border bg-background hover:border-foreground active:scale-95 transition-all duration-300 group cursor-pointer"
               >
-                <Heart
+                <AnimatedHeartIcon
+                  filled={wished}
                   className={`h-5 w-5 transition-transform duration-300 group-hover:scale-110 ${wished ? "fill-gold text-gold" : "text-muted-foreground group-hover:text-foreground"}`}
                 />
               </button>
-              <button
-                onClick={() => {
-                  if (!isAuthenticated) {
-                    handleLoginRedirect();
-                    return;
-                  }
-                  if (product.inStock) {
-                    addToCart(product, size);
-                    toast.success("Added to bag");
-                  }
-                }}
-                disabled={!product.inStock}
-                className="flex-1 inline-flex items-center justify-center gap-2 bg-foreground text-background text-xs font-semibold tracking-[0.2em] uppercase transition-all duration-300 hover:bg-gold hover:text-gold-foreground disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <ShoppingBag className="h-4 w-4" /> {product.inStock ? "Add to bag" : "Sold out"}
-              </button>
-
-              {product.inStock && (
+              <MagneticWrapper strength={0.14} className="flex-1 h-full">
                 <button
+                  type="button"
                   onClick={() => {
                     if (!isAuthenticated) {
                       handleLoginRedirect();
                       return;
                     }
-                    addToCart(product, size);
-                    router.push("/checkout");
+                    if (product.inStock) {
+                      addToCart(product, size);
+                      toast.success("Added to bag");
+                    }
                   }}
-                  className="flex-1 inline-flex items-center justify-center gap-2 bg-gold text-gold-foreground text-xs font-semibold tracking-[0.2em] uppercase transition-all duration-300 hover:bg-foreground hover:text-background"
+                  disabled={!product.inStock}
+                  className="w-full h-full inline-flex items-center justify-center gap-2 bg-foreground text-background text-xs font-semibold tracking-[0.2em] uppercase transition-all duration-300 hover:bg-gold hover:text-gold-foreground disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  <CreditCard className="h-4 w-4" /> Buy Now
+                  <ShoppingBag className="h-4 w-4" /> {product.inStock ? "Add to bag" : "Sold out"}
                 </button>
+              </MagneticWrapper>
+
+              {product.inStock && (
+                <MagneticWrapper strength={0.14} className="flex-1 h-full">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isAuthenticated) {
+                        handleLoginRedirect();
+                        return;
+                      }
+                      addToCart(product, size);
+                      router.push("/checkout");
+                    }}
+                    className="w-full h-full inline-flex items-center justify-center gap-2 bg-gold text-gold-foreground text-xs font-semibold tracking-[0.2em] uppercase transition-all duration-300 hover:bg-foreground hover:text-background cursor-pointer"
+                  >
+                    <CreditCard className="h-4 w-4" /> Buy Now
+                  </button>
+                </MagneticWrapper>
               )}
             </div>
           </div>
@@ -624,6 +651,7 @@ Thank you!`);
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 px-5 py-4.5 backdrop-blur-md lg:hidden shadow-[0_-8px_30px_rgba(0,0,0,0.06)]">
         <div className="flex items-center gap-4">
           <button
+            type="button"
             onClick={() => {
               if (!isAuthenticated) {
                 handleLoginRedirect();
@@ -632,9 +660,10 @@ Thank you!`);
               toggleWishlist(product);
             }}
             aria-label="Wishlist"
-            className="w-12 h-12 shrink-0 grid place-items-center border border-border bg-background rounded-none hover:border-foreground transition-colors"
+            className="w-12 h-12 shrink-0 grid place-items-center border border-border bg-background rounded-none hover:border-foreground active:scale-95 transition-all"
           >
-            <Heart
+            <AnimatedHeartIcon
+              filled={wished}
               className={`h-4.5 w-4.5 ${wished ? "fill-gold text-gold" : "text-muted-foreground"}`}
             />
           </button>
@@ -686,8 +715,20 @@ Thank you!`);
           </Link>
         </div>
         <div className="mt-10 grid grid-cols-2 gap-x-5 gap-y-12 md:grid-cols-4 md:gap-x-8">
-          {related.map((p: any) => (
-            <ProductCard key={p.id} product={p} />
+          {related.map((p: any, idx: number) => (
+            <motion.div
+              key={p.id}
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.15 }}
+              transition={{
+                duration: prefersReducedMotion ? 0 : 0.6,
+                delay: prefersReducedMotion ? 0 : idx * 0.08,
+                ease: LUXURY_EASE,
+              }}
+            >
+              <ProductCard product={p} />
+            </motion.div>
           ))}
         </div>
       </section>

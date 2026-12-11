@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, usePathname, useSearchParams, useParams } from "next/navigation";
 import { useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ChevronLeft, ChevronRight, BookOpen, ArrowRight } from "lucide-react";
 import { EDITORIAL_IMAGES } from "@/lib/media";
+import { LUXURY_EASE } from "@/components/motion/motion-primitives";
 
 const PAGES = [
   {
@@ -39,15 +40,19 @@ const PAGES = [
 
 export default function VirtualCatalog() {
   const [currentPage, setCurrentPage] = useState(0);
+  const [direction, setDirection] = useState<1 | -1>(1);
+  const prefersReducedMotion = Boolean(useReducedMotion());
 
   const nextPage = () => {
     if (currentPage < PAGES.length - 1) {
+      setDirection(1);
       setCurrentPage(currentPage + 1);
     }
   };
 
   const prevPage = () => {
     if (currentPage > 0) {
+      setDirection(-1);
       setCurrentPage(currentPage - 1);
     }
   };
@@ -71,26 +76,66 @@ export default function VirtualCatalog() {
       </div>
 
       <div className="container-luxe py-16 flex flex-col items-center">
-        <div className="relative w-full max-w-4xl border border-border bg-background shadow-soft grid md:grid-cols-2">
+        <div
+          className="relative w-full max-w-4xl border border-border bg-background shadow-soft grid md:grid-cols-2 overflow-hidden"
+          style={{ perspective: "1400px" }}
+        >
           {/* Left / Page Image */}
-          <div className="aspect-[3/4] overflow-hidden bg-champagne/10 border-b md:border-b-0 md:border-r border-border">
-            <img
-              src={current.image}
-              alt={current.title}
-              width={600}
-              height={800}
-              decoding="async"
-              className="w-full h-full object-cover transition-all duration-700 animate-rise"
-            />
+          <div className="aspect-[3/4] overflow-hidden bg-champagne/10 border-b md:border-b-0 md:border-r border-border relative">
+            <AnimatePresence mode="wait" initial={false} custom={direction}>
+              <motion.img
+                key={current.image}
+                src={current.image}
+                alt={current.title}
+                width={600}
+                height={800}
+                decoding="async"
+                custom={direction}
+                initial={
+                  prefersReducedMotion
+                    ? false
+                    : {
+                        opacity: 0,
+                        rotateY: direction > 0 ? 14 : -14,
+                        x: direction > 0 ? 32 : -32,
+                        scale: 0.98,
+                      }
+                }
+                animate={{ opacity: 1, rotateY: 0, x: 0, scale: 1 }}
+                exit={
+                  prefersReducedMotion
+                    ? { opacity: 0 }
+                    : {
+                        opacity: 0,
+                        rotateY: direction > 0 ? -12 : 12,
+                        x: direction > 0 ? -24 : 24,
+                        scale: 0.98,
+                      }
+                }
+                transition={{ duration: prefersReducedMotion ? 0 : 0.48, ease: LUXURY_EASE }}
+                className="w-full h-full object-cover will-change-transform"
+              />
+            </AnimatePresence>
           </div>
 
           {/* Right / Page Details */}
           <div className="p-8 md:p-12 flex flex-col justify-between h-full min-h-[400px]">
-            <div className="space-y-4">
-              <p className="text-[10px] uppercase tracking-[0.25em] text-gold">{current.tagline}</p>
-              <h2 className="font-display text-3xl md:text-4xl mt-3">{current.title}</h2>
-              <p className="text-sm text-muted-foreground leading-relaxed pt-2">{current.desc}</p>
-            </div>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={current.title}
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -10 }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.32, ease: LUXURY_EASE }}
+                className="space-y-4"
+              >
+                <p className="text-[10px] uppercase tracking-[0.25em] text-gold">
+                  {current.tagline}
+                </p>
+                <h2 className="font-display text-3xl md:text-4xl mt-3">{current.title}</h2>
+                <p className="text-sm text-muted-foreground leading-relaxed pt-2">{current.desc}</p>
+              </motion.div>
+            </AnimatePresence>
 
             <div className="pt-6">
               <Link
@@ -108,17 +153,19 @@ export default function VirtualCatalog() {
               </span>
               <div className="flex gap-2">
                 <button
+                  type="button"
                   onClick={prevPage}
                   disabled={currentPage === 0}
-                  className="p-2 border border-border disabled:opacity-30 hover:border-foreground transition-colors"
+                  className="p-2 border border-border disabled:opacity-30 hover:border-foreground active:scale-95 transition-all cursor-pointer"
                   aria-label="Previous Page"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
                 <button
+                  type="button"
                   onClick={nextPage}
                   disabled={currentPage === PAGES.length - 1}
-                  className="p-2 border border-border disabled:opacity-30 hover:border-foreground transition-colors"
+                  className="p-2 border border-border disabled:opacity-30 hover:border-foreground active:scale-95 transition-all cursor-pointer"
                   aria-label="Next Page"
                 >
                   <ChevronRight className="h-4 w-4" />

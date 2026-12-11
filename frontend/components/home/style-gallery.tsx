@@ -1,6 +1,9 @@
 "use client";
 
+import { useRef } from "react";
 import { Instagram } from "lucide-react";
+import { motion, useInView, useReducedMotion } from "framer-motion";
+import { LUXURY_EASE, MaskedReveal } from "@/components/motion/motion-primitives";
 
 const galleryImages = [
   { id: 1, src: "/images/saree_wedding.png", span: "md:col-span-1 md:row-span-2" },
@@ -20,26 +23,48 @@ const galleryImages = [
 ];
 
 export function StyleGallery() {
+  const gridRef = useRef<HTMLDivElement>(null);
+  const isInView = useInView(gridRef, { once: true, amount: 0.12 });
+  const prefersReducedMotion = Boolean(useReducedMotion());
+
   return (
     <section className="gsap-section py-24 md:py-32 bg-background border-t border-border">
       <div className="container-luxe">
         <div className="text-center max-w-2xl mx-auto mb-10 md:mb-18">
-          <p className="eyebrow mb-4">#DrapevaWomen</p>
-          <h2 className="font-display text-3xl md:text-5xl">Styled By You</h2>
-          <p className="mt-6 text-muted-foreground leading-relaxed">
-            See how our customers bring Drapeva sarees to life with their unique style. From festive
-            celebrations to everyday moments, every look tells a story. Share your Drapeva
-            experience and inspire others.
-          </p>
+          <MaskedReveal>
+            <p className="eyebrow mb-4">#DrapevaWomen</p>
+            <h2 className="font-display text-3xl md:text-5xl">Styled By You</h2>
+          </MaskedReveal>
+          <MaskedReveal delay={0.1}>
+            <p className="mt-6 text-muted-foreground leading-relaxed">
+              See how our customers bring Drapeva sarees to life with their unique style. From
+              festive celebrations to everyday moments, every look tells a story. Share your Drapeva
+              experience and inspire others.
+            </p>
+          </MaskedReveal>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-4 auto-rows-[200px] md:auto-rows-[300px]">
-          {galleryImages.map((img) => (
-            <a
+        <div
+          ref={gridRef}
+          className="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-4 auto-rows-[200px] md:auto-rows-[300px]"
+        >
+          {galleryImages.map((img, idx) => (
+            <motion.a
               key={img.id}
               href="https://www.instagram.com/thedrapeva/?utm_source=ig_web_button_share_sheet"
               target="_blank"
               rel="noreferrer"
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 24, scale: 0.98 }}
+              animate={
+                isInView || prefersReducedMotion
+                  ? { opacity: 1, y: 0, scale: 1 }
+                  : { opacity: 0, y: 24, scale: 0.98 }
+              }
+              transition={{
+                duration: prefersReducedMotion ? 0 : 0.7,
+                delay: prefersReducedMotion ? 0 : idx * 0.07,
+                ease: LUXURY_EASE,
+              }}
               className={`group relative overflow-hidden bg-muted/10 block ${img.span}`}
             >
               <img
@@ -49,14 +74,14 @@ export function StyleGallery() {
                 height={600}
                 loading="lazy"
                 decoding="async"
-                className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
+                className="w-full h-full object-cover object-top transition-transform duration-700 ease-out group-hover:scale-105"
               />
-              <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors duration-300 flex items-center justify-center">
-                <div className="w-12 h-12 rounded-full bg-background/90 text-foreground flex items-center justify-center opacity-0 transform translate-y-4 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300">
+              <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 transition-colors duration-300 flex items-center justify-center">
+                <div className="w-12 h-12 rounded-full bg-background/90 text-foreground flex items-center justify-center opacity-0 transform translate-y-4 scale-90 group-hover:opacity-100 group-hover:translate-y-0 group-hover:scale-100 transition-all duration-300 ease-out shadow-lg">
                   <Instagram className="w-5 h-5" />
                 </div>
               </div>
-            </a>
+            </motion.a>
           ))}
         </div>
       </div>

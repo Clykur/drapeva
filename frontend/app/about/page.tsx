@@ -3,6 +3,11 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { useState, useEffect } from "react";
+import {
+  ImageMaskReveal,
+  MaskedReveal,
+  ScrollParallax,
+} from "@/components/motion/motion-primitives";
 
 const CAROUSEL_IMAGES = [
   "/images/about-carousel/media__1781995905592.png",
@@ -44,11 +49,13 @@ export default function AboutUs() {
         <div className="absolute inset-0 bg-background/20" />
 
         <div className="relative text-center z-10 px-4">
-          <p className="eyebrow text-background">About Drapeva</p>
+          <MaskedReveal>
+            <p className="eyebrow text-background">About Drapeva</p>
 
-          <h1 className="mt-3 font-display text-4xl md:text-6xl text-background">
-            Comfort in Every Drape
-          </h1>
+            <h1 className="mt-3 font-display text-4xl md:text-6xl text-background">
+              Comfort in Every Drape
+            </h1>
+          </MaskedReveal>
         </div>
       </div>
 
@@ -88,46 +95,61 @@ export default function AboutUs() {
           </div>
 
           <div className="lg:col-span-5 relative flex justify-center lg:justify-end">
-            <div className="relative w-full max-w-[380px] aspect-[3/4] overflow-hidden bg-champagne/10 border border-border/60 shadow-lg">
-              <img
-                src="/images/saree_festive.png"
-                alt="Drapeva Saree Collection"
-                width={380}
-                height={507}
-                loading="lazy"
-                decoding="async"
-                className="w-full h-full object-cover grayscale hover:grayscale-0 transition-all duration-1000"
-              />
-            </div>
+            <ScrollParallax offset={-14} className="w-full max-w-[380px]">
+              <ImageMaskReveal
+                direction="up"
+                className="relative w-full aspect-[3/4] overflow-hidden bg-champagne/10 border border-border/60 shadow-lg"
+              >
+                <img
+                  src="/images/saree_festive.png"
+                  alt="Drapeva Saree Collection"
+                  width={380}
+                  height={507}
+                  loading="lazy"
+                  decoding="async"
+                  className="w-full h-full object-cover grayscale hover:grayscale-0 transition-all duration-1000"
+                />
+              </ImageMaskReveal>
+            </ScrollParallax>
             {/* Overlapping detailed image */}
-            <div className="hidden md:block absolute -bottom-8 md:-left-8 w-[50%] aspect-square border-[6px] border-background overflow-hidden bg-background shadow-2xl">
-              <img
-                src="/images/saree_wedding.png"
-                alt="Saree details"
-                width={240}
-                height={240}
-                loading="lazy"
-                decoding="async"
-                className="w-full h-full object-cover"
-              />
-            </div>
+            <ScrollParallax
+              offset={22}
+              className="hidden md:block absolute -bottom-8 md:-left-8 w-[50%] aspect-square border-[6px] border-background overflow-hidden bg-background shadow-2xl"
+            >
+              <ImageMaskReveal direction="left" delay={0.15} className="w-full h-full">
+                <img
+                  src="/images/saree_wedding.png"
+                  alt="Saree details"
+                  width={240}
+                  height={240}
+                  loading="lazy"
+                  decoding="async"
+                  className="w-full h-full object-cover"
+                />
+              </ImageMaskReveal>
+            </ScrollParallax>
           </div>
         </div>
 
         {/* Section 3: Our Philosophy */}
         <div className="grid gap-16 lg:grid-cols-12 items-center">
           <div className="lg:col-span-5 relative order-2 lg:order-1 flex justify-center lg:justify-start">
-            <div className="w-full max-w-[380px] aspect-[3/4] overflow-hidden bg-champagne/10 border border-border/60 shadow-lg">
-              <img
-                src="/images/saree_founder.png"
-                alt="Founder of Drapeva"
-                width={380}
-                height={507}
-                loading="lazy"
-                decoding="async"
-                className="w-full h-full object-cover"
-              />
-            </div>
+            <ScrollParallax offset={-14} className="w-full max-w-[380px]">
+              <ImageMaskReveal
+                direction="up"
+                className="w-full aspect-[3/4] overflow-hidden bg-champagne/10 border border-border/60 shadow-lg"
+              >
+                <img
+                  src="/images/saree_founder.png"
+                  alt="Founder of Drapeva"
+                  width={380}
+                  height={507}
+                  loading="lazy"
+                  decoding="async"
+                  className="w-full h-full object-cover"
+                />
+              </ImageMaskReveal>
+            </ScrollParallax>
             {/* Elegant overlay caption */}
             <div className="absolute bottom-4 right-4 bg-background/90 border border-border/80 px-4 py-2.5 backdrop-blur-sm text-[10px] uppercase tracking-widest text-ink font-semibold">
               drapeva aesthetics

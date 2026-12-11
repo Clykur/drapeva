@@ -18,12 +18,12 @@ export function SkeletonLoader({
     switch (variant) {
       case "product-card":
         return Array.from({ length: count }).map((_, idx) => (
-          <div key={idx} className={cn("animate-pulse space-y-4", className)}>
-            <div className="aspect-[3/4] w-full bg-champagne/40" />
+          <div key={idx} className={cn("space-y-4", className)}>
+            <div className="aspect-[3/4] w-full bg-champagne/40 animate-shimmer" />
             <div className="space-y-2">
-              <div className="h-3 w-1/4 bg-champagne/60 rounded" />
-              <div className="h-4 w-3/4 bg-champagne/40 rounded" />
-              <div className="h-3 w-1/3 bg-champagne/50 rounded" />
+              <div className="h-3 w-1/4 bg-champagne/60 rounded animate-shimmer" />
+              <div className="h-4 w-3/4 bg-champagne/40 rounded animate-shimmer" />
+              <div className="h-3 w-1/3 bg-champagne/50 rounded animate-shimmer" />
             </div>
           </div>
         ));

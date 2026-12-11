@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { AnimatePresence, motion, type MotionValue } from "framer-motion";
 import type { CollectionShowcaseItem } from "./collections-data";
+import { Tilt3DCard } from "@/components/motion/motion-primitives";
 
 interface CollectionMediaStageProps {
   collections: readonly CollectionShowcaseItem[];
@@ -11,6 +12,8 @@ interface CollectionMediaStageProps {
   progressValue: MotionValue<number>;
   reducedMotion: boolean;
   onHoverChange: (hovered: boolean) => void;
+  onSwipeNext?: () => void;
+  onSwipePrev?: () => void;
 }
 
 const slideVariants = {
@@ -59,8 +62,11 @@ export function CollectionMediaStage({
   progressValue,
   reducedMotion,
   onHoverChange,
+  onSwipeNext,
+  onSwipePrev,
 }: CollectionMediaStageProps) {
   const activeCollection = collections[activeIndex] ?? collections[0];
+  const pointerStartXRef = useRef<number | null>(null);
 
   // Preload collection assets lazily when the showcase enters the viewport
   useEffect(() => {
@@ -76,7 +82,11 @@ export function CollectionMediaStage({
   }, [collections]);
 
   return (
-    <div
+    <Tilt3DCard
+      maxTilt={4}
+      hoverElevation={-2}
+      pressScale={0.995}
+      disabled={reducedMotion}
       className="relative w-full max-w-[520px] mx-auto lg:ml-auto lg:mr-0 min-w-0"
       onPointerEnter={(e) => {
         if (e.pointerType !== "touch") {
@@ -88,8 +98,20 @@ export function CollectionMediaStage({
           onHoverChange(false);
         }
       }}
+      onPointerDown={(e) => {
+        pointerStartXRef.current = e.clientX;
+      }}
+      onPointerUp={(e) => {
+        if (pointerStartXRef.current === null) return;
+        const deltaX = e.clientX - pointerStartXRef.current;
+        pointerStartXRef.current = null;
+        if (Math.abs(deltaX) > 45) {
+          if (deltaX < 0) onSwipeNext?.();
+          else onSwipePrev?.();
+        }
+      }}
     >
-      <div className="relative w-full aspect-square overflow-hidden bg-[#111111] border border-white/15">
+      <div className="relative w-full aspect-square overflow-hidden bg-[#111111] border border-white/15 select-none">
         {/* Architectural monochrome corner accents */}
         <div
           aria-hidden="true"
@@ -168,6 +190,6 @@ export function CollectionMediaStage({
           />
         </div>
       </div>
-    </div>
+    </Tilt3DCard>
   );
 }

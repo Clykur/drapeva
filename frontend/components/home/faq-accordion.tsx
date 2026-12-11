@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { Plus, Minus } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { LUXURY_EASE, MaskedReveal } from "@/components/motion/motion-primitives";
 
 const faqs = [
   {
@@ -33,13 +35,16 @@ const faqs = [
 
 export function FaqAccordion() {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
+  const prefersReducedMotion = Boolean(useReducedMotion());
 
   return (
     <section className="gsap-section py-24 md:py-32 bg-muted/5">
       <div className="container-luxe max-w-4xl">
         <div className="text-center mb-16">
-          <p className="eyebrow mb-4">Support</p>
-          <h2 className="font-display text-3xl md:text-5xl">Frequently Asked Questions</h2>
+          <MaskedReveal>
+            <p className="eyebrow mb-4">Support</p>
+            <h2 className="font-display text-3xl md:text-5xl">Frequently Asked Questions</h2>
+          </MaskedReveal>
         </div>
 
         <div className="space-y-4">
@@ -48,30 +53,39 @@ export function FaqAccordion() {
             return (
               <div
                 key={index}
-                className={`border-b border-border overflow-hidden transition-all duration-500 ${isOpen ? "bg-background" : ""}`}
+                className={`border-b border-border overflow-hidden transition-colors duration-300 ${isOpen ? "bg-background" : ""}`}
               >
                 <button
+                  type="button"
                   onClick={() => setOpenIndex(isOpen ? null : index)}
-                  className="w-full flex items-center justify-between py-6 px-4 md:px-8 text-left hover:text-foreground/70 transition-colors"
+                  aria-expanded={isOpen}
+                  className="w-full flex items-center justify-between py-6 px-4 md:px-8 text-left hover:text-foreground/70 transition-colors cursor-pointer"
                 >
                   <span className="font-display text-xl md:text-2xl">{faq.question}</span>
-                  <div
-                    className={`shrink-0 ml-4 transition-transform duration-500 ${isOpen ? "rotate-180" : ""}`}
+                  <motion.div
+                    animate={prefersReducedMotion ? undefined : { rotate: isOpen ? 180 : 0 }}
+                    transition={{ duration: 0.35, ease: LUXURY_EASE }}
+                    className="shrink-0 ml-4"
                   >
                     {isOpen ? <Minus className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
-                  </div>
+                  </motion.div>
                 </button>
-                <div
-                  className={`grid transition-all duration-500 ease-in-out ${
-                    isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
-                  }`}
-                >
-                  <div className="overflow-hidden">
-                    <p className="pb-8 px-4 md:px-8 text-muted-foreground leading-relaxed">
-                      {faq.answer}
-                    </p>
-                  </div>
-                </div>
+                <AnimatePresence initial={false}>
+                  {isOpen && (
+                    <motion.div
+                      key="faq-answer"
+                      initial={prefersReducedMotion ? false : { height: 0, opacity: 0 }}
+                      animate={{ height: "auto", opacity: 1 }}
+                      exit={prefersReducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                      transition={{ duration: prefersReducedMotion ? 0 : 0.38, ease: LUXURY_EASE }}
+                      className="overflow-hidden"
+                    >
+                      <p className="pb-8 px-4 md:px-8 text-muted-foreground leading-relaxed">
+                        {faq.answer}
+                      </p>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             );
           })}

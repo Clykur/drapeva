@@ -3,10 +3,13 @@
 import { FaWhatsapp } from "react-icons/fa";
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { LUXURY_EASE, MagneticWrapper } from "@/components/motion/motion-primitives";
 
 export function WhatsAppButton() {
   const [isVisible, setIsVisible] = useState(false);
   const pathname = usePathname();
+  const prefersReducedMotion = Boolean(useReducedMotion());
 
   const whatsappMessage = encodeURIComponent(
     "Hello Drapeva! I'm interested in your saree collection and would like to know more. Could you please assist me?",
@@ -39,17 +42,30 @@ export function WhatsAppButton() {
   }, [pathname]);
 
   return (
-    <a
-      href={`https://wa.me/918123045318?text=${whatsappMessage}`}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={`fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full bg-[#25D366] px-4 py-3 text-sm font-medium text-white shadow-[0_18px_40px_-12px_rgba(37,211,102,0.6)] transition-all duration-300 hover:scale-105 hover:shadow-[0_22px_48px_-12px_rgba(37,211,102,0.7)] ${
-        isVisible ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-16 opacity-0"
-      }`}
-      aria-label="Chat with Drapeva on WhatsApp"
-    >
-      <FaWhatsapp className="h-5 w-5" />
-      <span className="hidden sm:inline">Chat with us</span>
-    </a>
+    <AnimatePresence>
+      {isVisible && (
+        <motion.div
+          key="whatsapp-fab"
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 24, scale: 0.9 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 20, scale: 0.9 }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.32, ease: LUXURY_EASE }}
+          className="fixed bottom-5 right-5 z-40"
+        >
+          <MagneticWrapper strength={0.22}>
+            <a
+              href={`https://wa.me/918123045318?text=${whatsappMessage}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-full bg-[#25D366] px-4 py-3 text-sm font-medium text-white shadow-[0_18px_40px_-12px_rgba(37,211,102,0.6)] transition-all duration-300 hover:scale-105 hover:shadow-[0_22px_48px_-12px_rgba(37,211,102,0.7)]"
+              aria-label="Chat with Drapeva on WhatsApp"
+            >
+              <FaWhatsapp className="h-5 w-5" />
+              <span className="hidden sm:inline">Chat with us</span>
+            </a>
+          </MagneticWrapper>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

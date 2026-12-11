@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { Heart, Search, ShoppingBag, User, Menu, X, Bell } from "lucide-react";
 import { useEffect, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useShop, cartCount } from "@/lib/store";
 import { useAuth } from "@/lib/auth-store";
 import { notificationsApi, productsApi } from "@/lib/api";
@@ -12,6 +13,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { formatINR } from "@/lib/types";
+import { LUXURY_EASE } from "@/components/motion/motion-primitives";
 
 export function SiteHeader() {
   const pathname = usePathname();
@@ -84,6 +86,7 @@ export function SiteHeader() {
   const [, setHeroVisible] = useState(isHeroPath);
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
+  const prefersReducedMotion = Boolean(useReducedMotion());
 
   const cart = useShop((s) => s.cart);
   const wishlist = useShop((s) => s.wishlist);
@@ -267,12 +270,15 @@ export function SiteHeader() {
                       )}
                     >
                       {n.label}
-                      <span
-                        className={cn(
-                          "absolute bottom-0 left-0 h-[1px] bg-foreground transition-all duration-500 ease-out",
-                          active ? "w-full" : "w-0 group-hover:w-full",
-                        )}
-                      />
+                      {active ? (
+                        <motion.span
+                          layoutId="header-nav-indicator"
+                          transition={{ type: "spring", stiffness: 380, damping: 30 }}
+                          className="absolute bottom-0 left-0 right-0 h-[1.5px] bg-foreground"
+                        />
+                      ) : (
+                        <span className="absolute bottom-0 left-0 h-[1px] bg-foreground transition-all duration-500 ease-out w-0 group-hover:w-full" />
+                      )}
                     </Link>
                   );
                 })}
@@ -307,12 +313,15 @@ export function SiteHeader() {
                         )}
                       >
                         {n.label}
-                        <span
-                          className={cn(
-                            "absolute bottom-0 left-0 h-[1px] bg-foreground transition-all duration-500 ease-out",
-                            active ? "w-full" : "w-0 group-hover:w-full",
-                          )}
-                        />
+                        {active ? (
+                          <motion.span
+                            layoutId="header-nav-indicator"
+                            transition={{ type: "spring", stiffness: 380, damping: 30 }}
+                            className="absolute bottom-0 left-0 right-0 h-[1.5px] bg-foreground"
+                          />
+                        ) : (
+                          <span className="absolute bottom-0 left-0 h-[1px] bg-foreground transition-all duration-500 ease-out w-0 group-hover:w-full" />
+                        )}
                       </Link>
                     );
                   })}
@@ -338,9 +347,15 @@ export function SiteHeader() {
                   >
                     <Heart className="h-5 w-5" strokeWidth={1.2} />
                     {wishlistCount > 0 && (
-                      <span className="absolute right-0 top-1 grid h-3.5 w-3.5 place-items-center rounded-full bg-foreground text-[8px] font-bold text-background">
+                      <motion.span
+                        key={wishlistCount}
+                        initial={prefersReducedMotion ? false : { scale: 0.6 }}
+                        animate={{ scale: 1 }}
+                        transition={{ type: "spring", stiffness: 500, damping: 20 }}
+                        className="absolute right-0 top-1 grid h-3.5 w-3.5 place-items-center rounded-full bg-foreground text-[8px] font-bold text-background"
+                      >
                         {wishlistCount}
-                      </span>
+                      </motion.span>
                     )}
                   </Link>
                 )}
@@ -348,14 +363,20 @@ export function SiteHeader() {
                 {/* Cart */}
                 <button
                   onClick={openCart}
-                  className="relative p-2 hover:opacity-60 transition-opacity"
+                  className="relative p-2 hover:opacity-60 transition-opacity cursor-pointer"
                   aria-label="Cart"
                 >
                   <ShoppingBag className="h-5 w-5" strokeWidth={1.2} />
                   {count > 0 && (
-                    <span className="absolute right-0 top-1 grid h-3.5 w-3.5 place-items-center rounded-full bg-foreground text-[8px] font-bold text-background">
+                    <motion.span
+                      key={count}
+                      initial={prefersReducedMotion ? false : { scale: 0.6 }}
+                      animate={{ scale: 1 }}
+                      transition={{ type: "spring", stiffness: 500, damping: 20 }}
+                      className="absolute right-0 top-1 grid h-3.5 w-3.5 place-items-center rounded-full bg-foreground text-[8px] font-bold text-background"
+                    >
                       {count}
-                    </span>
+                    </motion.span>
                   )}
                 </button>
 
@@ -455,9 +476,15 @@ export function SiteHeader() {
                 >
                   <Heart className="h-5 w-5" strokeWidth={1.2} />
                   {wishlistCount > 0 && (
-                    <span className="absolute right-0 top-1 grid h-3.5 w-3.5 place-items-center rounded-full bg-foreground text-[8px] font-bold text-background">
+                    <motion.span
+                      key={wishlistCount}
+                      initial={prefersReducedMotion ? false : { scale: 0.6 }}
+                      animate={{ scale: 1 }}
+                      transition={{ type: "spring", stiffness: 500, damping: 20 }}
+                      className="absolute right-0 top-1 grid h-3.5 w-3.5 place-items-center rounded-full bg-foreground text-[8px] font-bold text-background"
+                    >
                       {wishlistCount}
-                    </span>
+                    </motion.span>
                   )}
                 </Link>
               )}
@@ -470,9 +497,15 @@ export function SiteHeader() {
               >
                 <ShoppingBag className="h-5 w-5" strokeWidth={1.2} />
                 {count > 0 && (
-                  <span className="absolute right-0 top-1 grid h-3.5 w-3.5 place-items-center rounded-full bg-foreground text-[8px] font-bold text-background">
+                  <motion.span
+                    key={count}
+                    initial={prefersReducedMotion ? false : { scale: 0.6 }}
+                    animate={{ scale: 1 }}
+                    transition={{ type: "spring", stiffness: 500, damping: 20 }}
+                    className="absolute right-0 top-1 grid h-3.5 w-3.5 place-items-center rounded-full bg-foreground text-[8px] font-bold text-background"
+                  >
                     {count}
-                  </span>
+                  </motion.span>
                 )}
               </button>
 
@@ -506,344 +539,379 @@ export function SiteHeader() {
           </div>
 
           {/* Inline Search Drawer (Slides down below header) */}
-          {searchOpen && (
-            <div className="border-t border-border bg-background w-full animate-rise">
-              <div className="container-luxe py-6 max-h-[80vh] overflow-y-auto hide-scrollbar">
-                <div className="flex items-center gap-4 border-b border-border pb-3">
-                  <Search className="h-5 w-5 text-muted-foreground" />
-                  <input
-                    type="text"
-                    placeholder="Search for sarees, fabrics, collections..."
-                    className="flex-1 bg-transparent text-lg focus:outline-none placeholder:text-muted-foreground/60"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    autoFocus
-                  />
-                  {searchQuery && (
+          <AnimatePresence>
+            {searchOpen && (
+              <motion.div
+                key="inline-search-drawer"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: -12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -10 }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.28, ease: LUXURY_EASE }}
+                className="border-t border-border bg-background w-full shadow-lg"
+              >
+                <div className="container-luxe py-6 max-h-[80vh] overflow-y-auto hide-scrollbar">
+                  <div className="flex items-center gap-4 border-b border-border pb-3">
+                    <Search className="h-5 w-5 text-muted-foreground" />
+                    <input
+                      type="text"
+                      placeholder="Search for sarees, fabrics, collections..."
+                      className="flex-1 bg-transparent text-lg focus:outline-none placeholder:text-muted-foreground/60"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      autoFocus
+                    />
+                    {searchQuery && (
+                      <button
+                        onClick={() => setSearchQuery("")}
+                        className="p-1 hover:text-gold transition-colors text-muted-foreground"
+                        aria-label="Clear Search"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
                     <button
-                      onClick={() => setSearchQuery("")}
-                      className="p-1 hover:text-gold transition-colors text-muted-foreground"
-                      aria-label="Clear Search"
+                      onClick={() => {
+                        setSearchOpen(false);
+                        setSearchQuery("");
+                      }}
+                      className="text-xs uppercase tracking-widest font-semibold hover:text-gold transition-colors"
                     >
-                      <X className="h-4 w-4" />
+                      Close
                     </button>
-                  )}
-                  <button
-                    onClick={() => {
-                      setSearchOpen(false);
-                      setSearchQuery("");
-                    }}
-                    className="text-xs uppercase tracking-widest font-semibold hover:text-gold transition-colors"
-                  >
-                    Close
-                  </button>
-                </div>
+                  </div>
 
-                <div className="mt-6">
-                  {searchQuery.trim().length <= 1 ? (
-                    <div>
-                      <p className="eyebrow text-muted-foreground mb-3">Popular Searches</p>
-                      <div className="flex flex-wrap gap-2">
-                        {[
-                          { label: "Silk Sarees", href: "/collections?fabric=Silk" },
-                          { label: "Kanjivaram Sarees", href: "/collections?fabric=Kanjivaram" },
-                          { label: "Banarasi", href: "/collections?fabric=Banarasi" },
-                          { label: "Organza Sarees", href: "/collections?fabric=Organza" },
-                          { label: "Cotton Sarees", href: "/collections?fabric=Cotton" },
-                          { label: "Bridal Sarees", href: "/collections?category=bridal-sarees" },
-                          {
-                            label: "Wedding Collection",
-                            href: "/collections?collection=vivah-couture",
-                          },
-                        ].map((item) => (
-                          <Link
-                            key={item.label}
-                            href={item.href}
-                            onClick={() => {
-                              setSearchOpen(false);
-                              setSearchQuery("");
-                            }}
-                            className="px-4 py-2 border border-border bg-champagne/10 hover:border-gold hover:bg-champagne/20 text-xs transition-colors rounded-full font-medium"
-                          >
-                            {item.label}
-                          </Link>
-                        ))}
-                      </div>
-                    </div>
-                  ) : isSearching ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:grid-cols-4">
-                      {Array.from({ length: 4 }).map((_, i) => (
-                        <div key={i} className="animate-pulse" role="status">
-                          <div className="aspect-[3/4] bg-champagne/30 rounded" />
-                          <div className="mt-2 h-3 w-3/4 bg-champagne/40 rounded" />
-                          <div className="mt-1 h-3 w-1/4 bg-champagne/30 rounded" />
+                  <div className="mt-6">
+                    {searchQuery.trim().length <= 1 ? (
+                      <div>
+                        <p className="eyebrow text-muted-foreground mb-3">Popular Searches</p>
+                        <div className="flex flex-wrap gap-2">
+                          {[
+                            { label: "Silk Sarees", href: "/collections?fabric=Silk" },
+                            { label: "Kanjivaram Sarees", href: "/collections?fabric=Kanjivaram" },
+                            { label: "Banarasi", href: "/collections?fabric=Banarasi" },
+                            { label: "Organza Sarees", href: "/collections?fabric=Organza" },
+                            { label: "Cotton Sarees", href: "/collections?fabric=Cotton" },
+                            { label: "Bridal Sarees", href: "/collections?category=bridal-sarees" },
+                            {
+                              label: "Wedding Collection",
+                              href: "/collections?collection=vivah-couture",
+                            },
+                          ].map((item) => (
+                            <Link
+                              key={item.label}
+                              href={item.href}
+                              onClick={() => {
+                                setSearchOpen(false);
+                                setSearchQuery("");
+                              }}
+                              className="px-4 py-2 border border-border bg-champagne/10 hover:border-gold hover:bg-champagne/20 text-xs transition-colors rounded-full font-medium"
+                            >
+                              {item.label}
+                            </Link>
+                          ))}
                         </div>
-                      ))}
-                    </div>
-                  ) : searchResults.length === 0 ? (
-                    <p className="text-sm text-muted-foreground py-4">
-                      No sarees found matching your search.
-                    </p>
-                  ) : (
-                    <div>
-                      <p className="eyebrow text-muted-foreground mb-4">
-                        Search Results ({searchResults.length})
+                      </div>
+                    ) : isSearching ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:grid-cols-4">
+                        {Array.from({ length: 4 }).map((_, i) => (
+                          <div key={i} className="animate-pulse" role="status">
+                            <div className="aspect-[3/4] bg-champagne/30 rounded" />
+                            <div className="mt-2 h-3 w-3/4 bg-champagne/40 rounded" />
+                            <div className="mt-1 h-3 w-1/4 bg-champagne/30 rounded" />
+                          </div>
+                        ))}
+                      </div>
+                    ) : searchResults.length === 0 ? (
+                      <p className="text-sm text-muted-foreground py-4">
+                        No sarees found matching your search.
                       </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-6 md:grid-cols-4 max-h-[50vh] overflow-y-auto pr-2 hide-scrollbar">
-                        {searchResults.slice(0, 8).map((p: any) => (
+                    ) : (
+                      <div>
+                        <p className="eyebrow text-muted-foreground mb-4">
+                          Search Results ({searchResults.length})
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-6 md:grid-cols-4 max-h-[50vh] overflow-y-auto pr-2 hide-scrollbar">
+                          {searchResults.slice(0, 8).map((p: any) => (
+                            <Link
+                              key={p.id}
+                              href={`/product/${p.slug}`}
+                              onClick={() => {
+                                setSearchOpen(false);
+                                setSearchQuery("");
+                              }}
+                              className="group flex gap-3 border border-border p-2 bg-background hover:border-gold/30 transition-colors"
+                            >
+                              <div className="aspect-[3/4] w-14 shrink-0 overflow-hidden bg-champagne/10">
+                                <img
+                                  src={p.image}
+                                  alt={p.name}
+                                  width={56}
+                                  height={75}
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                />
+                              </div>
+                              <div className="flex flex-col justify-center min-w-0">
+                                <p className="text-xs font-semibold truncate group-hover:text-gold transition-colors">
+                                  {p.name}
+                                </p>
+                                <p className="text-[10px] text-muted-foreground mt-0.5">
+                                  {p.fabric}
+                                </p>
+                                <p className="text-xs font-display text-gold mt-1 font-semibold">
+                                  {formatINR(p.price)}
+                                </p>
+                              </div>
+                            </Link>
+                          ))}
+                        </div>
+                        {searchResults.length > 8 && (
                           <Link
-                            key={p.id}
-                            href={`/product/${p.slug}`}
+                            href={`/shop?search=${searchQuery}`}
                             onClick={() => {
                               setSearchOpen(false);
                               setSearchQuery("");
                             }}
-                            className="group flex gap-3 border border-border p-2 bg-background hover:border-gold/30 transition-colors"
+                            className="inline-block mt-4 text-xs font-semibold uppercase tracking-wider hover:text-gold border-b border-foreground hover:border-gold pb-0.5 transition-colors"
                           >
-                            <div className="aspect-[3/4] w-14 shrink-0 overflow-hidden bg-champagne/10">
-                              <img
-                                src={p.image}
-                                alt={p.name}
-                                width={56}
-                                height={75}
-                                loading="lazy"
-                                decoding="async"
-                                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                              />
-                            </div>
-                            <div className="flex flex-col justify-center min-w-0">
-                              <p className="text-xs font-semibold truncate group-hover:text-gold transition-colors">
-                                {p.name}
-                              </p>
-                              <p className="text-[10px] text-muted-foreground mt-0.5">{p.fabric}</p>
-                              <p className="text-xs font-display text-gold mt-1 font-semibold">
-                                {formatINR(p.price)}
-                              </p>
-                            </div>
+                            View all results →
                           </Link>
-                        ))}
+                        )}
                       </div>
-                      {searchResults.length > 8 && (
-                        <Link
-                          href={`/shop?search=${searchQuery}`}
-                          onClick={() => {
-                            setSearchOpen(false);
-                            setSearchQuery("");
-                          }}
-                          className="inline-block mt-4 text-xs font-semibold uppercase tracking-wider hover:text-gold border-b border-foreground hover:border-gold pb-0.5 transition-colors"
-                        >
-                          View all results →
-                        </Link>
-                      )}
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
-              </div>
-            </div>
-          )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </header>
       </div>
 
       {/* Mobile menu */}
-      {open && (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <div className="absolute inset-0 bg-ink/40" onClick={() => setOpen(false)} />
-          <div className="absolute inset-y-0 left-0 w-[85%] max-w-sm bg-background p-5 sm:p-6 animate-rise overflow-y-auto overscroll-contain hide-scrollbar">
-            <div className="flex items-center justify-between">
-              <Link
-                href="/"
-                onClick={() => setOpen(false)}
-                aria-label="Drapeva home"
-                className="flex items-center gap-3"
-              >
-                <img
-                  src="/media/logo.png"
-                  alt="Drapeva Logo"
-                  width={80}
-                  height={80}
-                  loading="lazy"
-                  decoding="async"
-                  className="h-20 w-20 rounded-full object-cover border border-foreground/10"
-                />
-                <span className="text-2xl font-limelight tracking-[0.2em] uppercase">Drapeva</span>
-              </Link>
-              <button onClick={() => setOpen(false)} aria-label="Close" className="p-2">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <nav className="mt-10 flex flex-col gap-1 overflow-y-auto max-h-[60vh] pr-2 hide-scrollbar">
-              {allNavItems.map((n) => {
-                const active = isActive(n.to);
-                return (
-                  <Link
-                    key={n.label}
-                    href={n.to}
-                    onClick={(e) => handleNavClick(e, n.to)}
-                    className={cn(
-                      "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
-                      active
-                        ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
-                        : "text-foreground hover:text-gold",
-                    )}
-                  >
-                    {n.label}
-                  </Link>
-                );
-              })}
-
-              {user ? (
-                <>
-                  <div className="pt-4 pb-2 border-t border-border mt-4">
-                    <p className="eyebrow text-gold text-[10px]">Patron Area</p>
-                  </div>
-                  {user.role === "admin" && (
+      <AnimatePresence>
+        {open && (
+          <div
+            className="fixed inset-0 z-50 lg:hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu"
+          >
+            <motion.div
+              key="mobile-menu-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.25 }}
+              className="absolute inset-0 bg-ink/40 backdrop-blur-[2px]"
+              onClick={() => setOpen(false)}
+            />
+            <motion.div
+              key="mobile-menu-panel"
+              initial={prefersReducedMotion ? false : { x: "-100%" }}
+              animate={{ x: 0 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { x: "-100%" }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.36, ease: LUXURY_EASE }}
+              className="absolute inset-y-0 left-0 w-[85%] max-w-sm bg-background p-5 sm:p-6 overflow-y-auto overscroll-contain hide-scrollbar shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <Link
+                  href="/"
+                  onClick={() => setOpen(false)}
+                  aria-label="Drapeva home"
+                  className="flex items-center gap-3"
+                >
+                  <img
+                    src="/media/logo.png"
+                    alt="Drapeva Logo"
+                    width={80}
+                    height={80}
+                    loading="lazy"
+                    decoding="async"
+                    className="h-20 w-20 rounded-full object-cover border border-foreground/10"
+                  />
+                  <span className="text-2xl font-limelight tracking-[0.2em] uppercase">
+                    Drapeva
+                  </span>
+                </Link>
+                <button onClick={() => setOpen(false)} aria-label="Close" className="p-2">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <nav className="mt-10 flex flex-col gap-1 overflow-y-auto max-h-[60vh] pr-2 hide-scrollbar">
+                {allNavItems.map((n) => {
+                  const active = isActive(n.to);
+                  return (
                     <Link
-                      href="/admin/dashboard"
+                      key={n.label}
+                      href={n.to}
+                      onClick={(e) => handleNavClick(e, n.to)}
+                      className={cn(
+                        "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
+                        active
+                          ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
+                          : "text-foreground hover:text-gold",
+                      )}
+                    >
+                      {n.label}
+                    </Link>
+                  );
+                })}
+
+                {user ? (
+                  <>
+                    <div className="pt-4 pb-2 border-t border-border mt-4">
+                      <p className="eyebrow text-gold text-[10px]">Patron Area</p>
+                    </div>
+                    {user.role === "admin" && (
+                      <Link
+                        href="/admin/dashboard"
+                        onClick={() => setOpen(false)}
+                        className={cn(
+                          "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
+                          isActive("/admin")
+                            ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
+                            : "text-gold hover:text-gold/80",
+                        )}
+                      >
+                        Admin Dashboard
+                      </Link>
+                    )}
+                    <Link
+                      href="/account/profile"
                       onClick={() => setOpen(false)}
                       className={cn(
                         "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
-                        isActive("/admin")
+                        isActive("/account/profile")
+                          ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
+                          : "text-foreground hover:text-gold",
+                      )}
+                    >
+                      My Account
+                    </Link>
+                    <Link
+                      href="/account/orders"
+                      onClick={() => setOpen(false)}
+                      className={cn(
+                        "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
+                        isActive("/account/orders")
+                          ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
+                          : "text-foreground hover:text-gold",
+                      )}
+                    >
+                      My Orders
+                    </Link>
+                    <Link
+                      href="/account/wishlist"
+                      onClick={() => setOpen(false)}
+                      className={cn(
+                        "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
+                        isActive("/account/wishlist")
+                          ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
+                          : "text-foreground hover:text-gold",
+                      )}
+                    >
+                      Wishlist
+                    </Link>
+                    <Link
+                      href="/account/addresses"
+                      onClick={() => setOpen(false)}
+                      className={cn(
+                        "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
+                        isActive("/account/addresses")
+                          ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
+                          : "text-foreground hover:text-gold",
+                      )}
+                    >
+                      Saved Addresses
+                    </Link>
+                    <Link
+                      href="/account/recently-viewed"
+                      onClick={() => setOpen(false)}
+                      className={cn(
+                        "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
+                        isActive("/account/recently-viewed")
+                          ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
+                          : "text-foreground hover:text-gold",
+                      )}
+                    >
+                      Recently Viewed
+                    </Link>
+                    <Link
+                      href="/account/notifications"
+                      onClick={() => setOpen(false)}
+                      className={cn(
+                        "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
+                        isActive("/account/notifications")
+                          ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
+                          : "text-foreground hover:text-gold",
+                      )}
+                    >
+                      Notifications
+                    </Link>
+                    <Link
+                      href="/account/support"
+                      onClick={() => setOpen(false)}
+                      className={cn(
+                        "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
+                        isActive("/account/support")
+                          ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
+                          : "text-foreground hover:text-gold",
+                      )}
+                    >
+                      Support
+                    </Link>
+                    <button
+                      onClick={async () => {
+                        setOpen(false);
+                        await authLogout();
+                        toast.success("Signed out successfully");
+                        router.push("/");
+                      }}
+                      className="py-3 font-display text-xl text-left text-destructive mt-2 w-full hover:bg-destructive/5 transition-colors pl-2"
+                    >
+                      Logout
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <Link
+                      href="/login"
+                      onClick={() => setOpen(false)}
+                      className={cn(
+                        "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
+                        isActive("/login")
                           ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
                           : "text-gold hover:text-gold/80",
                       )}
                     >
-                      Admin Dashboard
+                      Login
                     </Link>
-                  )}
-                  <Link
-                    href="/account/profile"
-                    onClick={() => setOpen(false)}
-                    className={cn(
-                      "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
-                      isActive("/account/profile")
-                        ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
-                        : "text-foreground hover:text-gold",
-                    )}
-                  >
-                    My Account
-                  </Link>
-                  <Link
-                    href="/account/orders"
-                    onClick={() => setOpen(false)}
-                    className={cn(
-                      "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
-                      isActive("/account/orders")
-                        ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
-                        : "text-foreground hover:text-gold",
-                    )}
-                  >
-                    My Orders
-                  </Link>
-                  <Link
-                    href="/account/wishlist"
-                    onClick={() => setOpen(false)}
-                    className={cn(
-                      "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
-                      isActive("/account/wishlist")
-                        ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
-                        : "text-foreground hover:text-gold",
-                    )}
-                  >
-                    Wishlist
-                  </Link>
-                  <Link
-                    href="/account/addresses"
-                    onClick={() => setOpen(false)}
-                    className={cn(
-                      "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
-                      isActive("/account/addresses")
-                        ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
-                        : "text-foreground hover:text-gold",
-                    )}
-                  >
-                    Saved Addresses
-                  </Link>
-                  <Link
-                    href="/account/recently-viewed"
-                    onClick={() => setOpen(false)}
-                    className={cn(
-                      "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
-                      isActive("/account/recently-viewed")
-                        ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
-                        : "text-foreground hover:text-gold",
-                    )}
-                  >
-                    Recently Viewed
-                  </Link>
-                  <Link
-                    href="/account/notifications"
-                    onClick={() => setOpen(false)}
-                    className={cn(
-                      "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
-                      isActive("/account/notifications")
-                        ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
-                        : "text-foreground hover:text-gold",
-                    )}
-                  >
-                    Notifications
-                  </Link>
-                  <Link
-                    href="/account/support"
-                    onClick={() => setOpen(false)}
-                    className={cn(
-                      "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
-                      isActive("/account/support")
-                        ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
-                        : "text-foreground hover:text-gold",
-                    )}
-                  >
-                    Support
-                  </Link>
-                  <button
-                    onClick={async () => {
-                      setOpen(false);
-                      await authLogout();
-                      toast.success("Signed out successfully");
-                      router.push("/");
-                    }}
-                    className="py-3 font-display text-xl text-left text-destructive mt-2 w-full hover:bg-destructive/5 transition-colors pl-2"
-                  >
-                    Logout
-                  </button>
-                </>
-              ) : (
-                <>
-                  <Link
-                    href="/login"
-                    onClick={() => setOpen(false)}
-                    className={cn(
-                      "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
-                      isActive("/login")
-                        ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
-                        : "text-gold hover:text-gold/80",
-                    )}
-                  >
-                    Login
-                  </Link>
-                  <Link
-                    href="/register"
-                    onClick={() => setOpen(false)}
-                    className={cn(
-                      "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
-                      isActive("/register")
-                        ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
-                        : "text-foreground hover:text-gold",
-                    )}
-                  >
-                    Register
-                  </Link>
-                </>
-              )}
-            </nav>
-            <a
-              href="https://wa.me/918123045318"
-              className="mt-10 inline-flex items-center gap-2 eyebrow text-gold"
-            >
-              <span className="gold-divider" /> Concierge on WhatsApp
-            </a>
+                    <Link
+                      href="/register"
+                      onClick={() => setOpen(false)}
+                      className={cn(
+                        "border-b border-border/60 py-3 font-display text-xl transition-all duration-300",
+                        isActive("/register")
+                          ? "text-gold pl-2 border-l-2 border-l-gold font-semibold"
+                          : "text-foreground hover:text-gold",
+                      )}
+                    >
+                      Register
+                    </Link>
+                  </>
+                )}
+              </nav>
+              <a
+                href="https://wa.me/918123045318"
+                className="mt-10 inline-flex items-center gap-2 eyebrow text-gold"
+              >
+                <span className="gold-divider" /> Concierge on WhatsApp
+              </a>
+            </motion.div>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
     </>
   );
 }

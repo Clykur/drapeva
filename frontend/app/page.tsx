@@ -66,24 +66,31 @@ function PublicHome() {
 
   useGSAP(
     () => {
-      const sections = gsap.utils.toArray(".gsap-section");
-      sections.forEach((section: any) => {
-        gsap.fromTo(
-          section,
-          { y: 50, opacity: 0 },
-          {
-            y: 0,
-            opacity: 1,
-            duration: 1,
-            ease: "power3.out",
-            scrollTrigger: {
-              trigger: section,
-              start: "top 85%",
-              toggleActions: "play none none reverse",
+      const mm = gsap.matchMedia();
+
+      mm.add("(prefers-reduced-motion: no-preference)", () => {
+        const sections = gsap.utils.toArray<HTMLElement>(".gsap-section");
+        sections.forEach((section) => {
+          gsap.fromTo(
+            section,
+            { y: 36, opacity: 0 },
+            {
+              y: 0,
+              opacity: 1,
+              duration: 0.9,
+              ease: "power3.out",
+              clearProps: "transform",
+              scrollTrigger: {
+                trigger: section,
+                start: "top 86%",
+                once: true,
+              },
             },
-          },
-        );
+          );
+        });
       });
+
+      return () => mm.revert();
     },
     { scope: containerRef },
   );

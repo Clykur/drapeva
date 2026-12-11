@@ -11,7 +11,10 @@ import {
 import { CollectionMediaStage } from "./collection-showcase/collection-media-stage";
 import { CollectionDetailsPanel } from "./collection-showcase/collection-details-panel";
 import { CollectionSelector } from "./collection-showcase/collection-selector";
-import { useAutoRotateCollection } from "./collection-showcase/use-auto-rotate-collection";
+import {
+  getWrappedCollectionIndex,
+  useAutoRotateCollection,
+} from "./collection-showcase/use-auto-rotate-collection";
 
 export function FabricDiscovery() {
   const sectionRef = useRef<HTMLElement>(null);
@@ -112,6 +115,16 @@ export function FabricDiscovery() {
               progressValue={progressValue}
               reducedMotion={prefersReducedMotion}
               onHoverChange={setStageHovered}
+              onSwipeNext={() =>
+                activateByTap(
+                  getWrappedCollectionIndex(activeIndex, 1, SIGNATURE_COLLECTIONS.length),
+                )
+              }
+              onSwipePrev={() =>
+                activateByTap(
+                  getWrappedCollectionIndex(activeIndex, -1, SIGNATURE_COLLECTIONS.length),
+                )
+              }
             />
           </div>
 

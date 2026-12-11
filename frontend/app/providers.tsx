@@ -1,6 +1,7 @@
 "use client";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MotionConfig } from "framer-motion";
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { initAuthListener } from "@/lib/auth-store";
@@ -99,9 +100,11 @@ export default function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <AppErrorBoundary>
-        <OfflineDetector>{children}</OfflineDetector>
-      </AppErrorBoundary>
+      <MotionConfig reducedMotion="user">
+        <AppErrorBoundary>
+          <OfflineDetector>{children}</OfflineDetector>
+        </AppErrorBoundary>
+      </MotionConfig>
       <Toaster
         position="top-right"
         closeButton
